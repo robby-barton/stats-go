@@ -66,40 +66,26 @@ func parseTeamStats(stats []espn.TeamStatistics, tgs *TeamGameStats, log *zap.Su
 	}
 }
 
-func (s *ParsedGameInfo) parseTeamInfo(gameInfo *espn.GameInfoESPN, log *zap.SugaredLogger) {
-	homeTeam := TeamGameStats{
-		GameID: gameInfo.GamePackage.Header.ID,
-	}
-	awayTeam := TeamGameStats{
-		GameID: gameInfo.GamePackage.Header.ID,
-	}
+func (s *ParsedGameInfo) parseTeamInfo(gameInfo *espn.GameInfoESPN, sp espn.Sport, log *zap.SugaredLogger) {
+	// All sports keep the two score rows from the validated game header. The
+	// additional fields on TeamGameStats describe a football box score only.
+	homeTeam := TeamGameStats{GameID: s.Info.GameID, TeamID: s.Info.HomeID, Score: s.Info.HomeScore}
+	awayTeam := TeamGameStats{GameID: s.Info.GameID, TeamID: s.Info.AwayID, Score: s.Info.AwayScore}
 
-	for _, team := range gameInfo.GamePackage.Header.Competitions[0].Competitors {
-		switch team.HomeAway {
-		case "home":
-			homeTeam.TeamID = team.ID
-			homeTeam.Score = team.Score
-		case "away":
-			awayTeam.TeamID = team.ID
-			awayTeam.Score = team.Score
+	if sp == espn.CollegeFootball {
+		for _, teamStats := range gameInfo.GamePackage.Boxscore.Teams {
+			if len(teamStats.Statistics) == 0 {
+				continue
+			}
+
+			switch teamStats.Team.ID {
+			case homeTeam.TeamID:
+				parseTeamStats(teamStats.Statistics, &homeTeam, log)
+			case awayTeam.TeamID:
+				parseTeamStats(teamStats.Statistics, &awayTeam, log)
+			}
 		}
 	}
 
-	for _, teamStats := range gameInfo.GamePackage.Boxscore.Teams {
-		if len(teamStats.Statistics) == 0 {
-			continue
-		}
-
-		switch id := teamStats.Team.ID; id {
-		case homeTeam.TeamID:
-			parseTeamStats(teamStats.Statistics, &homeTeam, log)
-		case awayTeam.TeamID:
-			parseTeamStats(teamStats.Statistics, &awayTeam, log)
-		default:
-			continue
-		}
-	}
-
-	s.TeamStats = append(s.TeamStats, homeTeam)
-	s.TeamStats = append(s.TeamStats, awayTeam)
+	s.TeamStats = append(s.TeamStats, homeTeam, awayTeam)
 }
