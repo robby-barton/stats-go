@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/robby-barton/stats-go/internal/espn"
 )
@@ -38,6 +40,13 @@ func setupGameTestServer(t *testing.T) *httptest.Server {
 					Season: espn.Season{Year: 2023, Type: 2},
 					Week:   1,
 				},
+				Boxscore: espn.Boxscore{Teams: []espn.Teams{{
+					Team: espn.Team{ID: 10},
+					Statistics: []espn.TeamStatistics{
+						{Name: "firstDowns", DisplayValue: "18"},
+						{Name: "unmappedFootballStat", DisplayValue: "7"},
+					},
+				}}},
 			},
 		}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -112,32 +121,49 @@ func setupBasketballTestServer(t *testing.T) *httptest.Server {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/apis/site/v2/sports/basketball/mens-college-basketball/summary",
-		func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			if err := json.NewEncoder(w).Encode(espn.GameInfoESPN{
-				GamePackage: espn.GamePackage{
-					Header: espn.Header{
-						ID: 2001,
-						Competitions: []espn.Competitions{
-							{
-								ID:       2001,
-								Date:     "2024-01-06T19:00Z",
-								ConfGame: true,
-								Competitors: []espn.Competitors{
-									{HomeAway: "home", ID: 30, Score: 78},
-									{HomeAway: "away", ID: 40, Score: 65},
-								},
+	summary := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(espn.GameInfoESPN{
+			GamePackage: espn.GamePackage{
+				Header: espn.Header{
+					ID: 2001,
+					Competitions: []espn.Competitions{
+						{
+							ID:       2001,
+							Date:     "2024-01-06T19:00Z",
+							ConfGame: true,
+							Competitors: []espn.Competitors{
+								{HomeAway: "home", ID: 30, Score: 78},
+								{HomeAway: "away", ID: 40, Score: 65},
 							},
 						},
-						Season: espn.Season{Year: 2024, Type: 2},
-						Week:   10,
 					},
+					Season: espn.Season{Year: 2024, Type: 2},
+					Week:   10,
 				},
-			}); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
-		})
+				Boxscore: espn.Boxscore{Teams: []espn.Teams{
+					{
+						Team: espn.Team{ID: 30},
+						Statistics: []espn.TeamStatistics{
+							{Name: "fieldGoalsMade-fieldGoalsAttempted", DisplayValue: "30-60"},
+							{Name: "totalRebounds", DisplayValue: "38"},
+						},
+					},
+					{
+						Team: espn.Team{ID: 40},
+						Statistics: []espn.TeamStatistics{
+							{Name: "assists", DisplayValue: "11"},
+							{Name: "fieldGoalPct", DisplayValue: "41.2"},
+						},
+					},
+				}},
+			},
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}
+	mux.HandleFunc("/apis/site/v2/sports/basketball/mens-college-basketball/summary", summary)
+	mux.HandleFunc("/apis/site/v2/sports/basketball/womens-college-basketball/summary", summary)
 
 	// site.api scoreboard for the current-week games fetch (per-day walk);
 	// every single-day request returns the same two final games.
@@ -169,47 +195,48 @@ func setupBasketballTestServer(t *testing.T) *httptest.Server {
 
 func TestGetSingleGame_Basketball(t *testing.T) {
 	ts := setupBasketballTestServer(t)
-	client := &espn.BasketballClient{Client: &espn.Client{
-		MaxAttempts:    2,
-		InitialBackoff: 10 * time.Millisecond,
-		RequestTimeout: 1 * time.Second,
-		RateLimit:      0,
-		Sport:          espn.CollegeBasketball,
-	}}
-	t.Cleanup(client.SetURLs(
-		ts.URL+"/apis/site/v2/sports/basketball/mens-college-basketball/summary?event=%d",
-		ts.URL+"/apis/site/v2/sports/basketball/mens-college-basketball/teams?limit=1000",
-		"",
-		"",
-	))
+	for _, tc := range []struct {
+		sport espn.Sport
+		slug  string
+	}{
+		{espn.CollegeBasketball, "mens-college-basketball"},
+		{espn.CollegeWomensBasketball, "womens-college-basketball"},
+	} {
+		t.Run(string(tc.sport.DBSport()), func(t *testing.T) {
+			client := &espn.BasketballClient{Client: &espn.Client{
+				MaxAttempts:    2,
+				InitialBackoff: 10 * time.Millisecond,
+				RequestTimeout: 1 * time.Second,
+				Sport:          tc.sport,
+			}}
+			t.Cleanup(client.SetURLs(
+				ts.URL+"/apis/site/v2/sports/basketball/"+tc.slug+"/summary?event=%d",
+				"", "", "",
+			))
+			core, logs := observer.New(zap.WarnLevel)
 
-	parsed, err := GetSingleGame(context.Background(), client, zap.NewNop().Sugar(), 2001)
-	if err != nil {
-		t.Fatalf("GetSingleGame: %v", err)
-	}
-
-	if parsed.Info.GameID != 2001 {
-		t.Errorf("GameID = %d, want 2001", parsed.Info.GameID)
-	}
-	if parsed.Info.HomeID != 30 {
-		t.Errorf("HomeID = %d, want 30", parsed.Info.HomeID)
-	}
-	if parsed.Info.HomeScore != 78 {
-		t.Errorf("HomeScore = %d, want 78", parsed.Info.HomeScore)
-	}
-	if parsed.Info.AwayScore != 65 {
-		t.Errorf("AwayScore = %d, want 65", parsed.Info.AwayScore)
-	}
-
-	// Basketball should not have player stats
-	if len(parsed.PassingStats) != 0 {
-		t.Errorf("len(PassingStats) = %d, want 0", len(parsed.PassingStats))
-	}
-	if len(parsed.RushingStats) != 0 {
-		t.Errorf("len(RushingStats) = %d, want 0", len(parsed.RushingStats))
-	}
-	if len(parsed.ReceivingStats) != 0 {
-		t.Errorf("len(ReceivingStats) = %d, want 0", len(parsed.ReceivingStats))
+			parsed, err := GetSingleGame(t.Context(), client, zap.New(core).Sugar(), 2001)
+			if err != nil {
+				t.Fatalf("GetSingleGame: %v", err)
+			}
+			info := parsed.Info
+			if info.GameID != 2001 || info.HomeID != 30 || info.HomeScore != 78 || info.AwayID != 40 || info.AwayScore != 65 {
+				t.Errorf("game = %+v, want game 2001: team 30 (78) vs team 40 (65)", info)
+			}
+			wantTeams := []TeamGameStats{
+				{GameID: 2001, TeamID: 30, Score: 78},
+				{GameID: 2001, TeamID: 40, Score: 65},
+			}
+			if !slices.Equal(parsed.TeamStats, wantTeams) {
+				t.Errorf("team stats = %+v, want score-only rows %+v", parsed.TeamStats, wantTeams)
+			}
+			if len(parsed.PassingStats)+len(parsed.RushingStats)+len(parsed.ReceivingStats) != 0 {
+				t.Error("basketball game has football player stats")
+			}
+			if logs.Len() != 0 {
+				t.Errorf("unused basketball box score should not warn: %v", logs.All())
+			}
+		})
 	}
 }
 
@@ -281,7 +308,8 @@ func TestGetSingleGame(t *testing.T) {
 	ts := setupGameTestServer(t)
 	client := newTestClient()
 	overrideGameURLs(t, client.Client, ts.URL)
-	parsed, err := GetSingleGame(context.Background(), client, zap.NewNop().Sugar(), 1001)
+	core, logs := observer.New(zap.WarnLevel)
+	parsed, err := GetSingleGame(t.Context(), client, zap.New(core).Sugar(), 1001)
 	if err != nil {
 		t.Fatalf("GetSingleGame: %v", err)
 	}
@@ -309,6 +337,12 @@ func TestGetSingleGame(t *testing.T) {
 	}
 	if parsed.Info.Week != 1 {
 		t.Errorf("Week = %d, want 1", parsed.Info.Week)
+	}
+	if len(parsed.TeamStats) != 2 || parsed.TeamStats[0].FirstDowns != 18 {
+		t.Errorf("football team stats = %+v, want 18 home first downs", parsed.TeamStats)
+	}
+	if logs.FilterMessage(`game 1001: unrecognized team stat "unmappedFootballStat"`).Len() != 1 {
+		t.Errorf("missing warning for unknown football stat: %v", logs.All())
 	}
 }
 

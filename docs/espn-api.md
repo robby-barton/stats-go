@@ -187,16 +187,16 @@ one shape for both sports.
 - `Boxscore.Players` — player-level stat categories (labels, totals,
   athletes with per-player stats)
 
+Football imports team and player box-score stats. Both basketball sports use
+only the header to store the game and the two teams’ scores; they do not run
+through the football box-score parsers.
+
 **Verified basketball facts (live 2026-08-30, 2025-26 and 2024-25 games):**
 
-- Every field the game parsers consume is present: header ID, season
-  (year/type — the game's OWN season, not the current one), week,
-  competition date/conferenceCompetition/neutralSite, competitor
-  homeAway/id/score, and boxscore team statistics.
-- Player-stat category `name` is JSON **null** on basketball payloads
-  (labels/keys carry the column names instead). Harmless: the game parser
-  only switches on category names for football (`parsePlayerStats` is
-  football-only).
+- The header reports the game's own season (year/type), not the current
+  one, plus its week, competition date, site flags, teams, and scores.
+- ESPN still sends basketball box-score data. Player-stat category `name`
+  can be JSON **null** (labels/keys carry the column names instead).
 - Historical events (e.g. 401708333, January 2025) remain fetchable.
 
 **Used by:** `GetGameStats` (both sports).

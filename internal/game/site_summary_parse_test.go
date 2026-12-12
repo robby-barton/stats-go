@@ -84,7 +84,7 @@ func TestParseSiteAPISummary(t *testing.T) {
 		t.Fatalf("parseGameInfo: %v", err)
 	}
 	log := zap.NewNop().Sugar()
-	s.parseTeamInfo(&gameInfo, log)
+	s.parseTeamInfo(&gameInfo, espn.CollegeFootball, log)
 	s.parsePlayerStats(&gameInfo, log)
 
 	// Header → Info

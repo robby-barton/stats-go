@@ -8,9 +8,9 @@ import (
 	"github.com/robby-barton/stats-go/internal/espn"
 )
 
-// ParsedGameInfo is a fully-parsed single game: header, team stats, and (for
-// football) player stats. It uses the game package's domain types; mapping to
-// the GORM persistence models happens in internal/updater.
+// ParsedGameInfo contains the game header and per-team scores for all sports,
+// with additional team and player box-score stats for football. Mapping these
+// domain types to GORM models happens in internal/updater.
 type ParsedGameInfo struct {
 	Info              Info
 	TeamStats         []TeamGameStats
@@ -73,8 +73,8 @@ func GetGamesForSeason(ctx context.Context, client espn.SportClient, year int64)
 	return combineGames(allGames), nil
 }
 
-// GetSingleGame fetches and parses one game's box score. Unknown stat names
-// are reported through the logger instead of stdout.
+// GetSingleGame fetches one game's summary. It parses scores for all sports
+// and box-score stats for football, logging any unknown football stat names.
 func GetSingleGame(
 	ctx context.Context,
 	client espn.SportClient,
@@ -90,8 +90,9 @@ func GetSingleGame(
 	if err := parsedGame.parseGameInfo(res); err != nil {
 		return nil, err
 	}
-	parsedGame.parseTeamInfo(res, log)
-	if client.SportInfo() == espn.CollegeFootball {
+	sp := client.SportInfo()
+	parsedGame.parseTeamInfo(res, sp, log)
+	if sp == espn.CollegeFootball {
 		parsedGame.parsePlayerStats(res, log)
 	}
 
