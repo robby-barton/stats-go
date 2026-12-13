@@ -98,6 +98,15 @@ func newBasketballUpdater(t *testing.T) *Updater {
 
 func TestCrossSportCollision_NormalPathRefusedAtomically(t *testing.T) {
 	u := newBasketballUpdater(t)
+	assertCrossSportNormalRefusal(t, u)
+}
+
+// assertCrossSportNormalRefusal is the shared collision-check body: it runs
+// unchanged against the hermetic SQLite fixture and against the
+// integration-tagged PostgreSQL fixture (where the guard is a real
+// INSERT ... ON CONFLICT ... WHERE upsert, not just generated SQL).
+func assertCrossSportNormalRefusal(t *testing.T, u *Updater) {
+	t.Helper()
 	incumbent := incumbentNCAAFGame()
 	if err := u.db.Create(&incumbent).Error; err != nil {
 		t.Fatalf("seed incumbent game: %v", err)
@@ -155,6 +164,13 @@ func TestCrossSportCollision_NormalPathRefusedAtomically(t *testing.T) {
 
 func TestCrossSportCollision_RetryPathRefusedAtomically(t *testing.T) {
 	u := newBasketballUpdater(t)
+	assertCrossSportRetryRefusal(t, u)
+}
+
+// assertCrossSportRetryRefusal is the shared retry-path collision-check body,
+// reusable by both the SQLite and PostgreSQL fixtures.
+func assertCrossSportRetryRefusal(t *testing.T, u *Updater) {
+	t.Helper()
 	incumbent := incumbentNCAAFGame()
 	if err := u.db.Create(&incumbent).Error; err != nil {
 		t.Fatalf("seed incumbent game: %v", err)
@@ -199,6 +215,16 @@ func TestCrossSportCollision_RetryPathRefusedAtomically(t *testing.T) {
 
 func TestSameSportRetryFlagSetThenClearedOnCorrection(t *testing.T) {
 	u := newTestUpdater(t)
+	runSameSportRetryCorrectionLifecycle(t, u)
+}
+
+// runSameSportRetryCorrectionLifecycle is the shared same-sport body: a
+// failed same-sport fetch flags retry=1 without rewriting the incumbent row,
+// and a successful later fetch upserts corrected scores and clears the flag.
+// It runs against both the SQLite fixture and the integration-tagged
+// PostgreSQL fixture.
+func runSameSportRetryCorrectionLifecycle(t *testing.T, u *Updater) {
+	t.Helper()
 	incumbent := incumbentNCAAFGame()
 	if err := u.db.Create(&incumbent).Error; err != nil {
 		t.Fatalf("seed incumbent game: %v", err)
