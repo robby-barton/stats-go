@@ -29,11 +29,12 @@ clean:
 test:
 	@go test ./...
 
+# Runs the integration-tagged tests against a disposable PostgreSQL 16
+# container (Docker required); the same bootstrap runs in CI.
 test-integration:
-	@go test -tags=integration -count=1 ./...
+	@scripts/test-integration.sh
 
-test-all:
-	@go test -tags=integration ./...
+test-all: test test-integration
 
 lint:
 	@golangci-lint run --config=.golangci.yml ./cmd/... ./internal/...

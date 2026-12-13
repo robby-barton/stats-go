@@ -115,12 +115,20 @@ not fetch from ESPN or AP at runtime.
 
 - Hermetic (default): `go test ./...` — loader/parser/parity/transaction tests
   use in-memory SQLite and a fake SQL driver.
-- Optional disposable PostgreSQL: `STATS_TEST_PG_DSN='host=127.0.0.1
-  port=55432 user=stats password=stats dbname=stats sslmode=disable'
-  go test -tags=integration -count=1 ./internal/ncaafreplay/` — skipped when
-  the DSN is unset. Use a fresh database, not the one seeded in the example
-  above. The test seeds its own data and checks parity, the transaction
-  proof, and unchanged table counts.
+- Disposable PostgreSQL: `make test-integration` (Docker) — the runner in
+  `scripts/test-integration.sh` bootstraps a pinned `postgres:16-alpine`
+  container on `127.0.0.1:55432` and
+  `TestReadOnlyReplayAgainstDisposablePostgreSQL` (in
+  `internal/ncaafreplay`) gets a unique fixture database from the shared
+  helper in `internal/integration`. It seeds its own data and checks
+  parity, the transaction proof, and unchanged table counts.
+- The test **fails rather than skips** without a usable setup. Its contract
+  (`STATS_TEST_PG_*`, documented in `internal/integration`) requires the
+  numeric loopback convention `127.0.0.1:55432`, a non-superuser CREATEDB
+  test role, and a control database carrying the test-only
+  `integration_test_marker` table; inherited libpq environment is refused,
+  and only databases the helper itself created are dropped. Never point it
+  at production or the database seeded in the Usage example above.
 
 ## Known divergences (documented, fail-closed)
 

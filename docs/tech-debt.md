@@ -68,6 +68,28 @@ See `internal/updater/update_team_season.go:83` and `docs/design-decisions.md`.
 
 ## Resolved
 
+### Integration tests skip without a PostgreSQL DSN (resolved 2026-12-12)
+
+The integration-tagged PostgreSQL tests (`TestIntegration_FreezeOnPostgres`,
+`TestIntegration_RebuildPublicationOnPostgres`,
+`TestIntegration_NCAAWBackfillOnPostgres`,
+`TestReadOnlyReplayAgainstDisposablePostgreSQL`) used to skip silently
+unless a `STATS_TEST_PG_DSN` was set — which CI never provided, so the
+suite was green without ever running them. They now fail rather than skip:
+`internal/integration` defines an explicit test-only contract
+(`STATS_TEST_PG_*`, numeric loopback `127.0.0.1:55432`, a non-superuser
+CREATEDB test role, a control database carrying the test-only
+`integration_test_marker` table verified read-only before any DDL, no
+inherited libpq environment, no `.env`), and provisions a unique database
+per scenario on a disposable PostgreSQL 16 server, dropping only databases
+it created. CI and `make test-integration` share the same bootstrap
+(`scripts/test-integration.sh`: pinned `postgres:16-alpine`, loopback-only
+publish, tmpfs data, bounded readiness wait, random test-only credentials),
+and the run is checked from recorded `go test -json` output so skipped or
+excluded tests cannot turn it green. The publication-lock test also
+observes the blocked advisory waiter in `pg_locks` instead of sleeping a
+fixed 300ms.
+
 ### All ESPN fetches migrated to site.api.espn.com (resolved 2026-08-30)
 
 Basketball was the last cdn.espn.com consumer; with its migration every ESPN
@@ -199,6 +221,8 @@ config, `json` CLI subcommand, and all related test infrastructure. The
 The hermetic updater tests (mock ESPN HTTP server + in-memory SQLite) no
 longer carry the `integration` build tag, so `go test ./...` runs them. CI's
 separate integration job is now redundant with the default test job.
+(Superseded 2026-12-12: the integration job now runs the disposable-
+PostgreSQL suite against a real server — see below.)
 
 ### `team_names` primary key missing `sport` (resolved 2026-02-14)
 

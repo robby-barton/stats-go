@@ -4,79 +4,37 @@ package updater
 
 import (
 	"context"
-	"fmt"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"github.com/robby-barton/stats-go/internal/database"
 	"github.com/robby-barton/stats-go/internal/espn"
+	"github.com/robby-barton/stats-go/internal/integration"
 	"github.com/robby-barton/stats-go/internal/updater/fbsprior"
 )
 
+// openUpdaterIntegrationDB provisions a unique fixture database per test via
+// the shared integration helper (see internal/integration for the explicit
+// test-only contract). Missing, unsafe, unreachable, or uninitialized
+// configuration fails the test rather than skipping it.
 func openUpdaterIntegrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := os.Getenv("STATS_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("STATS_TEST_PG_DSN not set; skipping the PostgreSQL updater test")
-	}
-	open := func(dsn string) *gorm.DB {
-		t.Helper()
-		db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-			Logger:                 logger.Default.LogMode(logger.Silent),
-			SkipDefaultTransaction: true,
-		})
-		if err != nil {
-			t.Fatalf("open postgres: %v", err)
-		}
-		sqlDB, err := db.DB()
-		if err != nil {
-			t.Fatalf("unwrap sql db: %v", err)
-		}
-		t.Cleanup(func() { _ = sqlDB.Close() })
-		return db
-	}
-	root := open(dsn)
-	schema := fmt.Sprintf("fbs_prior_fixture_%x", time.Now().UnixNano())
-	if err := root.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-		t.Fatalf("create fixture schema: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := root.Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
-			t.Errorf("drop fixture schema: %v", err)
-		}
-	})
-	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
-		u, err := url.Parse(dsn)
-		if err != nil {
-			t.Fatalf("parse postgres URL: %v", err)
-		}
-		q := u.Query()
-		q.Set("search_path", schema)
-		u.RawQuery = q.Encode()
-		dsn = u.String()
-	} else {
-		dsn += " search_path=" + schema
-	}
-	return open(dsn)
+	return integration.NewFixture(t, "updater").Open(t)
 }
 
 // TestIntegration_FreezeOnPostgres exercises the freeze transaction's
 // PostgreSQL lock path (bounded lock waits, table locks before the
 // snapshot, conflict-do-nothing immutability, and the game guard) on an
-// explicitly provisioned disposable local instance. It is skipped unless
-// STATS_TEST_PG_DSN holds a Postgres conninfo, e.g.:
+// explicitly provisioned disposable local instance. It fails — rather than
+// skipping — unless the STATS_TEST_PG_* contract in internal/integration is
+// set; `make test-integration` bootstraps it via a disposable container:
 //
-//	STATS_TEST_PG_DSN='host=localhost port=55432 user=stats password=stats dbname=stats sslmode=disable' \
-//	  go test -tags=integration -count=1 ./internal/updater/
+//	make test-integration
 func TestIntegration_FreezeOnPostgres(t *testing.T) {
 	db := openUpdaterIntegrationDB(t)
 
@@ -263,18 +221,55 @@ func TestIntegration_RebuildPublicationOnPostgres(t *testing.T) {
 	if holder.Error != nil {
 		t.Fatal(holder.Error)
 	}
+	defer func() { _ = holder.Rollback().Error }()
 	if err := holder.Exec("SELECT pg_advisory_xact_lock(?)",
 		fbsPriorPublicationLockKey).Error; err != nil {
 		t.Fatalf("hold publication lock: %v", err)
 	}
+	rebuildCtx, cancelRebuild := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancelRebuild()
+	worker, err := NewUpdater(db.WithContext(rebuildCtx), zap.NewNop().Sugar(), client)
+	if err != nil {
+		t.Fatalf("create rebuild updater: %v", err)
+	}
 	result := make(chan error, 1)
+	finished := make(chan struct{})
 	go func() {
-		result <- u.UpdateAllRankingsWithPrior()
+		defer close(finished)
+		result <- worker.UpdateAllRankingsWithPrior()
 	}()
-	select {
-	case err := <-result:
-		t.Fatalf("rebuild published while the publication lock was held: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	defer func() {
+		// On failure, stop the worker and release the holder before joining
+		// it, so no work is left running when fixture cleanup drops the DB.
+		cancelRebuild()
+		_ = holder.Rollback().Error
+		<-finished
+	}()
+	// Bounded observation of the blocked advisory waiter in pg_locks — not
+	// a fixed delay: the rebuild must be observable waiting on the
+	// publication lock before the holder releases it.
+	waitCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		var blocked bool
+		if err := u.db.WithContext(waitCtx).Raw(`SELECT EXISTS (
+			SELECT 1 FROM pg_locks
+			WHERE locktype = 'advisory' AND classid = 0 AND objid = ? AND objsubid = 1
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			AND NOT granted
+		)`, fbsPriorPublicationLockKey).Scan(&blocked).Error; err != nil {
+			t.Fatalf("observing the publication lock waiter: %v", err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case err := <-result:
+			t.Fatalf("rebuild published while the publication lock was held: %v", err)
+		case <-waitCtx.Done():
+			t.Fatal("rebuild never requested the publication lock")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	if err := holder.Commit().Error; err != nil {
 		t.Fatalf("release publication lock: %v", err)
