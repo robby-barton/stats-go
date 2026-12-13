@@ -54,8 +54,10 @@ Donor SQL contract (shared loader in `internal/marginrating/load`):
   (regular season) or 1 (postseason); preseason rows (`postseason = -1`) are
   never donors.
 - Valid completed scored games: non-negative, unequal scores, distinct team
-  IDs, and a "modern times" floor
-  (`start_time > 2000-01-01`) that excludes zero/unusable kickoff instants.
+  IDs, and a kickoff floor that excludes zero/unusable kickoff instants
+  (`start_time > 2000-01-01` for the default version-1 series; the pinned
+  1900-01-01 floor for the version-2 historical scope — see "Versioned
+  series" above).
 - Membership joins on `team_seasons (team_id, year, sport)` with
   `fbs <> 0` for **both** sides **at the game's own season**. Donor
   eligibility uses each donor's own FBS membership, never the target field's
@@ -74,14 +76,40 @@ The prior for a target-season rating is the previous season's *end rating*,
 recalculated from scratch at a fixed historical event time: January 31,
 08:00 Eastern of the next calendar year. Rows starting at or after that
 instant are excluded from that season's end rating. End ratings are computed
-recursively: the warm-up season (2004, pinned in code) has zero priors, and
-each later season carries the previous season's end rating via the
-`0.70*prior` anchor. This is the only way prior history reaches the current
+recursively: the warm-up season has zero priors, and each later season
+carries the previous season's end rating via the `0.70*prior` anchor. The
+warm-up start is a per-series pinned value: the default (version 1) series
+starts at 2004, the extended (version 2) series at 1935 — the first season
+raw SRS history covers, so 1936 is the first published season the version-2
+chain can anchor. This is the only way prior history reaches the current
 window; previous-season games are not fit again as game terms. This differs
 from the incumbent, whose SRS reaches back two loaded seasons
 with an unbounded per-team backfill. The two models deliberately use prior
 history differently, and any comparison must be read with that difference in
 mind.
+
+## Versioned series (version 1 vs version 2)
+
+The math, constants, ranks, and donor SQL contract are identical across
+series; only the historical scope and the storage differ:
+
+| | version 1 (default) | version 2 (current persisted series) |
+| --- | --- | --- |
+| model version | `fbs-margin-week-rating/1` | `fbs-margin-week-rating/2` |
+| warm-up season | 2004 | 1935 (first published season: 1936) |
+| donor kickoff floor | kickoffs strictly after 2000-01-01 UTC | kickoffs strictly after 1900-01-01 UTC (real historical midnights are usable; zero/sentinel and pre-1900 instants stay rejected) |
+| persisted table | `fbs_margin_week_ratings` (retired, preserved) | `fbs_margin_rating_snapshots` |
+
+Version 2 exists to extend the persisted archive to SRS's 1936 start as one
+separately versioned series: its rows live in the versioned table with
+`model_version` in the primary key, every read, replace, delete, existence
+check, and stale guard is filtered to exactly one model version, and the
+retired version-1 table (with all of its stored rows) is preserved untouched
+for rollback and analysis. The comparison CLI stays on version 1 by default;
+`--profile v2` selects the extended scope explicitly. Tied games are excluded
+as donors in both series (the donor SQL contract): real historical ties —
+common before modern overtime rules — are therefore excluded too, a
+documented limitation with no invented corrections.
 
 ## Prepared prior and per-window reuse
 
@@ -146,8 +174,8 @@ construction (equivalence and out-of-order reuse are covered by tests in
 
 Also wired, strictly opt-in and default off: the scheduled football updater
 persists a shadow snapshot of this rating per published latest window in
-`fbs_margin_week_ratings` automatically on scheduled football ranking
-refreshes. The live path explicitly handles the latest ranking
+`fbs_margin_rating_snapshots` (the `fbs-margin-week-rating/2` series)
+automatically on scheduled football ranking refreshes. The live path explicitly handles the latest ranking
 window — the production loader anchors it at the latest stored kickoff, and
 plural games can share that timestamp — via the inclusive
 `ComputeWithPriorThrough` solve over `start_time <= cutoff` donor rows with
@@ -208,13 +236,17 @@ PG_HOST=127.0.0.1 PG_PORT=5432 PG_USER=stats PG_PASSWORD=... PG_DBNAME=stats \
 
 Useful flags:
 
-- `--warm-up-season` (default 2004): prior recursion warm-up; window years
-  must be after it.
-- `--max-game-rows` (default 32768): donor row bound per window, shared by
-  the year's cold prior input and that window's same-season rows: the prior
-  input consumes its rows once and every window's same-season query gets
-  the remainder, so prior + window rows never exceed the bound. Exceeding
-  it fails closed.
+- `--profile` (default `v1`): the rating series to compare. `v2` switches
+  the warm-up default to 1935, the donor kickoff floor to 1900-01-01, and
+  the donor bound default to 131072 (the version-2 chain spans ~90 seasons).
+- `--warm-up-season` (default: the selected profile's warm-up): prior
+  recursion warm-up; window years must be after it. Overriding the profile's
+  warm-up labels the report `custom` rather than claiming parity with stored ratings.
+- `--max-game-rows` (default: the selected profile's bound): donor row bound
+  per window, shared by the year's cold prior input and that window's
+  same-season rows: the prior input consumes its rows once and every
+  window's same-season query gets the remainder, so prior + window rows
+  never exceed the bound. Exceeding it fails closed.
 
 Data errors go to stderr with a non-zero exit; the JSON report goes to
 stdout only when every window passed its assertions.
@@ -255,5 +287,6 @@ descriptive differences, not evidence that one ordering is better.
   is not modeled on either side.
 - The prior chain is O(seasons) small solves, but it is prepared once per
   season per run and reused by every window of that season (see "Prepared
-  prior and per-window reuse" above); a 2004 warm-up over a recent season
-  is ~20 solves of ~18 ms total, amortized to ~1 ms per window.
+  prior and per-window reuse" above); the version-1 warm-up over a recent
+  season is ~20 solves, and the version-2 warm-up ~90, each still small
+  relative to the database reads.

@@ -21,12 +21,18 @@ const top25Size = 25
 // Report is the whole comparison output: one entry per manifest window, JSON
 // on stdout, with the verified transaction guarantees attached.
 type Report struct {
-	Schema         string                          `json:"schema"`
-	Interpretation string                          `json:"interpretation"`
-	WarmUpSeason   int64                           `json:"warm_up_season"`
-	Transaction    ncaafreplay.TransactionEvidence `json:"transaction"`
-	Windows        []WindowReport                  `json:"windows"`
-	Limitations    []string                        `json:"limitations"`
+	Schema         string `json:"schema"`
+	Interpretation string `json:"interpretation"`
+	// ModelVersion stamps the rating series being compared: the default is
+	// fbs-margin-week-rating/1; --profile v2 compares fbs-margin-week-rating/2.
+	ModelVersion string `json:"model_version"`
+	WarmUpSeason int64  `json:"warm_up_season"`
+	// DonorFloor is the pinned kickoff instant below which donor rows are
+	// rejected for the selected series (2000-01-01 for v1, 1900-01-01 for v2).
+	DonorFloor  time.Time                       `json:"donor_floor"`
+	Transaction ncaafreplay.TransactionEvidence `json:"transaction"`
+	Windows     []WindowReport                  `json:"windows"`
+	Limitations []string                        `json:"limitations"`
 }
 
 // WindowReport is one window's candidate-vs-incumbent ranking comparison.

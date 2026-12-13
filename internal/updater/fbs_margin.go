@@ -21,21 +21,42 @@ import (
 // Live FBS margin rating (scheduled football worker only)
 // ---------------------------------------------------------------------------
 
-// marginModelVersion pins the rating math that produced the stored points.
-// The marginrating model constants are frozen by contract (see
-// docs/ncaaf-margin-rating.md); a future change to the math must bump this
-// version so old shadow rows stay identifiable as old. Nothing reads this
+// marginModelVersionV1 pins the retired version-1 series
+// (fbs-margin-week-rating/1) still stored in fbs_margin_week_ratings. That
+// table is officially retained for rollback and analysis; nothing in this
+// build reads or writes it.
+const marginModelVersionV1 = "fbs-margin-week-rating/1"
+
+// marginModelVersion pins the rating math that produced the stored points
+// for the versioned series this build writes (table
+// fbs_margin_rating_snapshots). The marginrating model constants are frozen
+// by contract (see docs/ncaaf-margin-rating.md); version 2 changes only the
+// historical scope (1935 warm-up, donor kickoffs back to the pinned 1900
+// floor), never the math, and a future change to the math must bump this
+// version again so old rows stay identifiable as old. Nothing reads this
 // table to change any ranking, SRS, or composite number: it is a persisted
 // research snapshot, written only by the scheduled football worker.
 // stats-web keeps reading the published rankings unchanged.
-const marginModelVersion = "fbs-margin-week-rating/1"
+const marginModelVersion = "fbs-margin-week-rating/2"
+
+// marginKickoffFloor is the version-2 donor kickoff floor, shared with the
+// historical backfill: real historical kickoffs from 1900 onward (very often
+// exactly midnight) are usable donors, while zero/sentinel start times and
+// any pre-1900 instant stay rejected. It must equal the loader's pinned
+// HistoricKickoffFloor; duplicating one immutable instant keeps the updater
+// independent of loader internals.
+//
+//nolint:gochecknoglobals // immutable, computed once; matches the loader's pinned-boundary convention
+var marginKickoffFloor = time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // marginDonorRowBound caps the donor game rows one margin computation may
-// read, mirroring the comparison CLI's default per-window bound: a scheduled
-// task must never issue an unbounded scan. The prior input consumes its rows
-// from this bound first; the same-season window read gets the remainder and
-// fails closed if the combined read would exceed it.
-const marginDonorRowBound = 32768
+// read, mirroring the comparison CLI's ceiling: a scheduled task must never
+// issue an unbounded scan. The version-2 prior chain spans the 1935 warm-up
+// onward (~50-60K eligible donor rows at full history), so the bound is the
+// same 131072 ceiling the backfill uses; the prior input consumes its rows
+// from this bound first, the same-season window read gets the remainder, and
+// the combined read fails closed if it would exceed the bound.
+const marginDonorRowBound = 131072
 
 // marginCapture carries the baseline's exact window key, cutoff, and FBS
 // field into the optional work after publication. Capturing does no I/O, so
@@ -63,7 +84,7 @@ type marginWindow struct {
 // row per field team.
 type marginSnapshot struct {
 	marginWindow
-	rows []database.FBSMarginWeekRating
+	rows []database.FBSMarginRatingSnapshot
 }
 
 // captureMarginWindow records the actual FBS publication slot before the
@@ -121,9 +142,9 @@ func captureMarginWindow(
 		skip("the resolved window has no cutoff")
 		return
 	}
-	if in.Year <= marginrating.WarmUpSeason {
+	if in.Year <= marginrating.WarmUpSeasonV2 {
 		skip(fmt.Sprintf("season %d is at or before the warm-up season %d",
-			in.Year, marginrating.WarmUpSeason))
+			in.Year, marginrating.WarmUpSeasonV2))
 		return
 	}
 
@@ -173,12 +194,14 @@ func calculateMarginSnapshot(db *gorm.DB, w marginWindow) (*marginSnapshot, erro
 		opts = &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		input, err := marginload.PriorInput(tx, marginrating.WarmUpSeason, w.year, marginDonorRowBound)
+		input, err := marginload.PriorInputScoped(
+			tx, marginrating.WarmUpSeasonV2, w.year, marginDonorRowBound, marginKickoffFloor)
 		if err != nil {
 			return fmt.Errorf("donor input: %w", err)
 		}
 		history = input.History
-		games, err := marginload.WindowGamesThrough(tx, w.year, w.cutoff, marginDonorRowBound-input.GameRows)
+		games, err := marginload.WindowGamesThroughScoped(
+			tx, w.year, w.cutoff, marginDonorRowBound-input.GameRows, marginKickoffFloor)
 		if err != nil {
 			return fmt.Errorf("same-season donor rows: %w", err)
 		}
@@ -192,7 +215,7 @@ func calculateMarginSnapshot(db *gorm.DB, w marginWindow) (*marginSnapshot, erro
 		return nil, err
 	}
 
-	prior, err := marginrating.Prepare(w.year, marginrating.WarmUpSeason, history)
+	prior, err := marginrating.Prepare(w.year, marginrating.WarmUpSeasonV2, history)
 	if err != nil {
 		return nil, fmt.Errorf("prepared prior: %w", err)
 	}
@@ -208,9 +231,9 @@ func calculateMarginSnapshot(db *gorm.DB, w marginWindow) (*marginSnapshot, erro
 		return nil, fmt.Errorf("candidate solve: %w", err)
 	}
 
-	rows := make([]database.FBSMarginWeekRating, 0, len(rating.Field))
+	rows := make([]database.FBSMarginRatingSnapshot, 0, len(rating.Field))
 	for _, id := range rating.Field {
-		rows = append(rows, database.FBSMarginWeekRating{
+		rows = append(rows, database.FBSMarginRatingSnapshot{
 			Sport:          sport.Football,
 			TeamID:         id,
 			Year:           w.year,
@@ -275,7 +298,7 @@ func (u *Updater) publishMarginSnapshot(capture *marginCapture) {
 		return
 	}
 	if err := publicationTransaction(u.db, func(tx *gorm.DB) error {
-		return replaceMarginWeekRatings(tx, snap)
+		return replaceMarginSnapshots(tx, snap)
 	}); err != nil {
 		u.logger.Warnf("fbs margin rating: storing the snapshot failed (%v); "+
 			"any previously stored snapshot is unchanged", err)
@@ -287,23 +310,26 @@ func (u *Updater) publishMarginSnapshot(capture *marginCapture) {
 		snap.cutoff.UTC().Format(time.RFC3339), marginModelVersion)
 }
 
-// replaceMarginWeekRatings replaces one window's shadow rows atomically: the
-// delete is bounded to the exact published window key (never a broad delete,
+// replaceMarginSnapshots replaces one window's snapshot rows atomically,
+// filtered to exactly the writer's model version: the select (stale guard)
+// and the delete never see another version's rows, so separately versioned
+// series coexist in one table without ever mutating each other. The delete
+// is still bounded to the exact published window key (never a broad delete,
 // never another phase or week), so stale team IDs from a shrunken field
-// disappear with the replacement and every other window's rows — including
-// all older snapshots — are untouched. A stored snapshot through a later
-// cutoff is newer than the candidate, so it is refused rather than rolled
-// back to a stale window.
-func replaceMarginWeekRatings(tx *gorm.DB, snap *marginSnapshot) error {
+// disappear with the replacement and every other window's, version's, and
+// older snapshot's rows are untouched. A stored snapshot of the same version
+// through a later cutoff is newer than the candidate, so it is refused
+// rather than rolled back to a stale window.
+func replaceMarginSnapshots(tx *gorm.DB, snap *marginSnapshot) error {
 	// The stored cutoffs are read per row rather than through a MAX()
 	// aggregate: SQLite returns aggregated timestamps as strings, and the
 	// guard must behave identically on both dialects. The window is one
 	// roster-sized set of rows, so reading them all is bounded.
-	var stored []database.FBSMarginWeekRating
+	var stored []database.FBSMarginRatingSnapshot
 	if err := tx.
 		Select("through_kickoff").
-		Where("sport = ? and year = ? and week = ? and postseason = ?",
-			sport.Football, snap.year, snap.week, snap.postseason).
+		Where("sport = ? and year = ? and week = ? and postseason = ? and model_version = ?",
+			sport.Football, snap.year, snap.week, snap.postseason, marginModelVersion).
 		Find(&stored).Error; err != nil {
 		return fmt.Errorf("fbs margin rating: checking the stored window: %w", err)
 	}
@@ -316,9 +342,9 @@ func replaceMarginWeekRatings(tx *gorm.DB, snap *marginSnapshot) error {
 		}
 	}
 	if err := tx.
-		Where("sport = ? and year = ? and week = ? and postseason = ?",
-			sport.Football, snap.year, snap.week, snap.postseason).
-		Delete(&database.FBSMarginWeekRating{}).Error; err != nil {
+		Where("sport = ? and year = ? and week = ? and postseason = ? and model_version = ?",
+			sport.Football, snap.year, snap.week, snap.postseason, marginModelVersion).
+		Delete(&database.FBSMarginRatingSnapshot{}).Error; err != nil {
 		return fmt.Errorf("fbs margin rating: clearing the window %d/%d/%d snapshot: %w",
 			snap.year, snap.week, snap.postseason, err)
 	}

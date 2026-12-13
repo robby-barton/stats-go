@@ -127,7 +127,9 @@ See [the replay guide](docs/ncaaf-readonly-replay.md) for scope and fixtures.
 ranking dependency. Over explicitly listed replay-manifest windows it
 computes a deterministic FBS margin-strength rating
 (`internal/marginrating`, pure math, recursive previous-season end-rating
-priors from the documented 2004 warm-up) and compares it with the incumbent
+priors from the selected series' documented warm-up — 2004 for the default
+version-1 profile, 1935 for the explicit version-2 profile) and compares it
+with the incumbent
 unblended raw SRS/SRS rank from the production ranker over the same resolved
 window. Reads run inside the same verified read-only, always-rollback
 transaction as the replay tool; there are no writes, schema changes, or
@@ -220,12 +222,15 @@ the shadow work does not need to resolve the window again. Calculation and
 storage happen after baseline publication commits; a shadow failure logs a
 warning and leaves any previous snapshot and the published rankings
 unchanged. The write replaces exactly one window key
-(`fbs_margin_week_ratings`, one row per `sport,team_id,year,week,postseason`
-like `team_week_results`, with `rating_points` double precision,
+(`fbs_margin_rating_snapshots`, one row per
+`sport,team_id,year,week,postseason,model_version` like `team_week_results`
+plus the series' model version, with `rating_points` double precision,
 `rating_rank`, `through_kickoff` timestamptz, and a stable
-`model_version`) atomically, refuses stale overwrites through an earlier
-cutoff, and keeps every other window's rows — including older snapshots —
-untouched. The live solve uses the shared donor loader
+`model_version`) atomically and version-filtered, refuses stale overwrites
+through an earlier cutoff, and keeps every other window's, version's, and
+older snapshot's rows — including the retired version-1 table
+`fbs_margin_week_ratings`, preserved byte-for-byte — untouched. The live
+solve uses the shared donor loader
 (`internal/marginrating/load`) and an explicit inclusive
 latest-kickoff-cutoff path (`ComputeWithPriorThrough`); regular and
 completed phase-1 postseason windows are supported and everything else
@@ -240,7 +245,8 @@ team_week_results, resolves each window's cutoff with the production
 historical resolution (exact ESPN week anchors, strict) or the documented
 previous-week inherited kickoff (inclusive), rates the canonical same-season
 FBS field with the identical model and prior chain, and inserts only into
-windows without stored rows — under the shared publication lock, in bounded
+windows without stored rows of its model version — under the shared
+publication lock, in bounded
 per-season transactions, with the live-owned key and stored-row existence
 rechecked inside the lock. Fill-only, football-only, never part of
 `ranking --all`; the plan and computation read from one read-only

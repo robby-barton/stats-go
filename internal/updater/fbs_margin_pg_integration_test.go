@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -38,6 +39,16 @@ func TestIntegration_MarginRatingSnapshotOnPostgres(t *testing.T) {
 	seedGames(t, db)
 	esUniqueStartTimes(t, db)
 	stubNow(t, esObservedClock())
+
+	// A retired version-1 row the version-2 series must preserve
+	// byte-for-byte through every later write and migration rerun.
+	v1Row := database.FBSMarginWeekRating{Sport: sport.Football, TeamID: 1, Year: 2022,
+		Week: 9, Postseason: 0, RatingPoints: -3.25, RatingRank: 1,
+		ThroughKickoff: time.Date(2022, time.November, 5, 19, 0, 0, 0, time.UTC),
+		ModelVersion:   marginModelVersionV1}
+	if err := db.Create(&v1Row).Error; err != nil {
+		t.Fatalf("seed version-1 row: %v", err)
+	}
 
 	u := newTestUpdaterOnDB(t, db)
 	if err := u.UpdateRecentRankingsWithMargin(false); err != nil {
@@ -79,11 +90,27 @@ func TestIntegration_MarginRatingSnapshotOnPostgres(t *testing.T) {
 	if err := u.UpdateRecentRankingsWithMargin(false); err != nil {
 		t.Fatalf("second run on postgres: %v", err)
 	}
-	var current []database.FBSMarginWeekRating
+	var current []database.FBSMarginRatingSnapshot
 	if err := db.Where("week = ?", 3).Order("team_id asc").Find(&current).Error; err != nil {
 		t.Fatal(err)
 	}
 	assertSnapshot(t, current, 2023, 3, 0, esUniqueCutoff, []int64{1, 2, 3})
+
+	// The retired version-1 table is byte-for-byte unchanged (timestamps
+	// compared as instants: PostgreSQL may echo them in a local zone).
+	var v1After []database.FBSMarginWeekRating
+	if err := db.Order("team_id asc").Find(&v1After).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(v1After) != 1 ||
+		v1After[0].Sport != v1Row.Sport || v1After[0].TeamID != v1Row.TeamID ||
+		v1After[0].Year != v1Row.Year || v1After[0].Week != v1Row.Week ||
+		v1After[0].Postseason != v1Row.Postseason ||
+		v1After[0].RatingPoints != v1Row.RatingPoints || v1After[0].RatingRank != v1Row.RatingRank ||
+		!v1After[0].ThroughKickoff.Equal(v1Row.ThroughKickoff) ||
+		v1After[0].ModelVersion != v1Row.ModelVersion {
+		t.Fatalf("version-1 table changed:\n got %v\nwant %v", v1After, []database.FBSMarginWeekRating{v1Row})
+	}
 
 	// The published ranking rows are untouched by the shadow path.
 	var rankings int64
@@ -147,24 +174,48 @@ func integrationMarginDB(t *testing.T) *gorm.DB {
 	return integration.NewFixture(t, "updater_margin").Open(t)
 }
 
-// assertMarginRatingColumns verifies the shadow table's documented storage
+// assertMarginRatingColumns verifies the shadow tables' documented storage
 // contract on the real server: double-precision points (never numeric), a
-// timezone-aware kickoff instant, and a non-null model version.
+// timezone-aware kickoff instant, and a non-null model version — for both the
+// retired version-1 table and the versioned snapshot table.
 func assertMarginRatingColumns(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	for column, want := range map[string]string{
-		"rating_points":   "double precision",
-		"through_kickoff": "timestamp with time zone",
-		"model_version":   "text",
+	for table, wantPK := range map[string]string{
+		"fbs_margin_week_ratings":     "",
+		"fbs_margin_rating_snapshots": "model_version",
 	} {
-		var got string
-		if err := db.Raw(`SELECT data_type FROM information_schema.columns
-			WHERE table_schema = 'public' AND table_name = 'fbs_margin_week_ratings'
-			AND column_name = ?`, column).Scan(&got).Error; err != nil {
-			t.Fatalf("read %s type: %v", column, err)
+		for column, want := range map[string]string{
+			"rating_points":   "double precision",
+			"through_kickoff": "timestamp with time zone",
+			"model_version":   "text",
+		} {
+			var got string
+			if err := db.Raw(`SELECT data_type FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = ?
+				AND column_name = ?`, table, column).Scan(&got).Error; err != nil {
+				t.Fatalf("read %s type: %v", column, err)
+			}
+			if got != want {
+				t.Errorf("%s.%s type = %q, want %q", table, column, got, want)
+			}
 		}
-		if got != want {
-			t.Errorf("fbs_margin_week_ratings.%s type = %q, want %q", column, got, want)
+		if wantPK == "" {
+			continue
+		}
+		// The versioned table's primary key must include model_version so
+		// separately versioned series never collide.
+		var pk []string
+		if err := db.Raw(`SELECT kcu.column_name FROM information_schema.table_constraints tc
+			JOIN information_schema.key_column_usage kcu
+			  ON tc.constraint_name = kcu.constraint_name
+			 AND tc.constraint_schema = kcu.constraint_schema
+			WHERE tc.table_schema = 'public' AND tc.table_name = 'fbs_margin_rating_snapshots'
+			  AND tc.constraint_type = 'PRIMARY KEY' AND kcu.column_name = ?
+			ORDER BY kcu.ordinal_position`, wantPK).Scan(&pk).Error; err != nil {
+			t.Fatalf("read snapshot primary key: %v", err)
+		}
+		if len(pk) != 1 || pk[0] != wantPK {
+			t.Errorf("fbs_margin_rating_snapshots primary key omits %q: %v", wantPK, pk)
 		}
 	}
 }

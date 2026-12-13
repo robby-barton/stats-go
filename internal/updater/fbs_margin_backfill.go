@@ -20,15 +20,20 @@ import (
 // ---------------------------------------------------------------------------
 // Historical FBS margin-rating backfill (one-shot, fill-only)
 //
-// The scheduled football worker stores one FBS margin-rating shadow snapshot
-// per live window. This backfill computes the same model (identical constants,
-// identical prior chain, identical donor SQL contract, identical model
-// version) for every already-published historical FBS window and fills the
-// shadow table where no snapshot exists yet. It is strictly fill-only: a
-// stored shadow window of any age is never overwritten, mutated, or deleted,
-// the current live-owned latest window is never filled, and only
-// fbs_margin_week_ratings is ever written. team_week_results, the published
-// rankings, and every other table stay byte-for-byte unchanged.
+// The scheduled football worker stores one FBS margin-rating snapshot per
+// live window in the versioned table fbs_margin_rating_snapshots (model
+// version fbs-margin-week-rating/2, warm-up season 1935, donor kickoffs back
+// to the pinned 1900 floor). This backfill computes the same model (identical
+// constants, identical prior chain, identical donor SQL contract, identical
+// model version) for every already-published historical FBS window and fills
+// the snapshot table where no snapshot of its model version exists yet — the
+// 1936 first published season onward; 1935 (the warm-up) is reported
+// unresolved. It is strictly fill-only: a stored snapshot window of any age
+// is never overwritten, mutated, or deleted, the current live-owned latest
+// window is never filled, and only fbs_margin_rating_snapshots is ever
+// written (version-filtered, so other versions' rows are never touched).
+// The retired version-1 table fbs_margin_week_ratings and team_week_results,
+// the published rankings, and every other table stay byte-for-byte unchanged.
 //
 // What is reconstructed is event time, not knowledge time: every cutoff is
 // resolved from the current games rows (the production historical cutoff for
@@ -39,24 +44,30 @@ import (
 // known, exactly as in the comparison CLI.
 // ---------------------------------------------------------------------------
 
-// marginBackfillSchema pins the emitted report format.
-const marginBackfillSchema = "fbs-margin-rating-backfill/1"
+// marginBackfillSchema pins the emitted report format. Version 2 of the
+// report format describes the versioned fbs_margin_rating_snapshots table
+// and carries the run's model version.
+const marginBackfillSchema = "fbs-margin-rating-backfill/2"
 
 // marginBackfillRowBound caps the donor game rows one backfill season may
 // read: the prior input consumes from this bound first and the season's
 // same-season donor read gets the remainder, fail-closed. It matches the
-// comparison CLI's ceiling (the live worker uses the smaller per-run bound
-// because it amortizes nothing): a backfill season loads one prior input
-// shared by every window of the season, so it may use the larger bound.
+// comparison CLI's ceiling; the version-2 prior chain spans the 1935 warm-up
+// onward (~50-60K eligible donor rows at full history), which this bound
+// still covers: a backfill season loads one prior input shared by every
+// window of the season.
 const marginBackfillRowBound = 131072
 
-// marginBackfillKickoffFloor mirrors the donor loader's modern-times guard:
-// an anchor kickoff at or before it is unusable exactly as donorGames would
-// reject the row. (The loader keeps its constant unexported; duplicating one
-// immutable instant keeps the backfill independent of loader internals.)
+// marginBackfillKickoffFloor is the version-2 donor kickoff floor, shared
+// with the live worker: an anchor kickoff at or before it is unusable exactly
+// as donorGames would reject the row (zero/sentinel start times and pre-1900
+// instants stay rejected; real historical kickoffs from 1900 onward — often
+// exactly midnight — are usable). It must equal the loader's pinned
+// HistoricKickoffFloor; duplicating one immutable instant keeps the backfill
+// independent of loader internals.
 //
 //nolint:gochecknoglobals // immutable, computed once; matches the loader's pinned-boundary convention
-var marginBackfillKickoffFloor = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+var marginBackfillKickoffFloor = time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // Backfill window statuses. Every window of the report carries exactly one;
 // the counts are derived from them and are deterministic for identical data.
@@ -87,8 +98,8 @@ type MarginBackfillOptions struct {
 	// identical planning and computation, zero writes.
 	Apply bool
 	// FromYear/ToYear optionally bound the processed seasons (inclusive).
-	// Zero means unbounded on that side. Pre-warm-up windows are reported
-	// but never filled.
+	// Zero means unbounded on that side. Pre-warm-up windows (1935 and
+	// earlier for the version-2 series) are reported but never filled.
 	FromYear int64
 	ToYear   int64
 }
@@ -134,6 +145,8 @@ type MarginBackfillReport struct {
 	// LatestProtected is the live-owned latest window key resolved at plan
 	// time (nil when none could be derived; see the limitations then).
 	LatestProtected *MarginBackfillKey `json:"latest_protected,omitempty"`
+	// ModelVersion is the model version stamped on every written row.
+	ModelVersion string `json:"model_version"`
 	// Counts.
 	WindowsPublished   int `json:"windows_published"`
 	WindowsFilled      int `json:"windows_filled"`
@@ -157,9 +170,16 @@ func backfillLimitations() []string {
 			"from the current games rows, never from anything recorded at the " +
 			"original publish time; games that started before the cutoff but " +
 			"finished after it are treated as known.",
-		"Fill-only: a stored shadow window of any age is never overwritten, " +
+		"Fill-only: a stored snapshot window of any age is never overwritten, " +
 			"mutated, or deleted, and the scheduler-owned latest window is " +
-			"never filled. Only fbs_margin_week_ratings is written.",
+			"never filled. Only fbs_margin_rating_snapshots is written, " +
+			"version-filtered to this run's model version; the retired " +
+			"version-1 table fbs_margin_week_ratings is never read or written.",
+		"Tied games are excluded as donors (the donor SQL contract, unchanged " +
+			"from version 1). Real historical ties — common before modern " +
+			"overtime rules — are therefore excluded too; this is a documented " +
+			"limitation of the model's historical scope, and no invented " +
+			"corrections are applied.",
 		"Exact regular-week anchors use the production historical cutoff with " +
 			"strictly-before donor games (the comparison CLI convention); " +
 			"windows without an exact anchor inherit the previous " +
@@ -182,7 +202,7 @@ type marginBackfillPlan struct {
 	cutoff    time.Time
 	inclusive bool
 	reason    string
-	rows      []database.FBSMarginWeekRating
+	rows      []database.FBSMarginRatingSnapshot
 	mismatch  bool
 	// rowsWritten is the actual insert count of the write phase (0 on a dry
 	// run and whenever the write was skipped or rolled back).
@@ -218,7 +238,8 @@ func (u *Updater) MarginRatingBackfill(opts MarginBackfillOptions) (*MarginBackf
 	report := &MarginBackfillReport{
 		Schema:       marginBackfillSchema,
 		Apply:        opts.Apply,
-		WarmUpSeason: marginrating.WarmUpSeason,
+		WarmUpSeason: marginrating.WarmUpSeasonV2,
+		ModelVersion: marginModelVersion,
 		Limitations:  backfillLimitations(),
 		Windows:      []MarginBackfillWindowReport{},
 	}
@@ -324,13 +345,26 @@ func (u *Updater) planMarginBackfill(
 	now time.Time,
 	report *MarginBackfillReport,
 ) ([]*marginBackfillSeason, error) {
+	// The snapshot table must exist for a write; a dry run may plan before
+	// the migration and simply reports every window as unfilled.
+	present := marginSnapshotsTablePresent(tx)
+	if !present && opts.Apply {
+		return nil, errors.New("margin rating backfill: the fbs_margin_rating_snapshots table does not " +
+			"exist yet; run migrate-schema before --apply")
+	}
+
 	keys, err := u.backfillPublishedKeys(tx)
 	if err != nil {
 		return nil, err
 	}
-	existing, err := u.backfillStoredKeys(tx)
+	existing, err := u.backfillStoredKeys(tx, present)
 	if err != nil {
 		return nil, err
+	}
+	if !present {
+		report.Limitations = append(report.Limitations,
+			"Dry run before migration: the fbs_margin_rating_snapshots table does not exist yet, "+
+				"so every window is planned as unfilled and nothing can be written.")
 	}
 
 	bySeason := map[int64][]MarginBackfillKey{}
@@ -382,13 +416,26 @@ func (u *Updater) backfillPublishedKeys(tx *gorm.DB) ([]MarginBackfillKey, error
 	return rows, nil
 }
 
-// backfillStoredKeys enumerates the distinct shadow windows that already
-// have stored rows: fill-only means those are never touched.
-func (u *Updater) backfillStoredKeys(tx *gorm.DB) (map[MarginBackfillKey]bool, error) {
+// marginSnapshotsTablePresent reports whether the versioned snapshot table
+// exists. It is a read-only catalog probe, so a dry run can plan before the
+// migration; --apply is refused instead.
+func marginSnapshotsTablePresent(tx *gorm.DB) bool {
+	return tx.Migrator().HasTable(&database.FBSMarginRatingSnapshot{})
+}
+
+// backfillStoredKeys enumerates the distinct snapshot windows that already
+// have stored rows of this run's model version: fill-only means those are
+// never touched, and other versions' rows are invisible (versions never
+// mutate each other). present=false (dry run before the migration) skips the
+// query entirely.
+func (u *Updater) backfillStoredKeys(tx *gorm.DB, present bool) (map[MarginBackfillKey]bool, error) {
+	if !present {
+		return map[MarginBackfillKey]bool{}, nil
+	}
 	var rows []MarginBackfillKey
-	err := tx.Table("fbs_margin_week_ratings").
+	err := tx.Table("fbs_margin_rating_snapshots").
 		Select("distinct year, week, postseason").
-		Where("sport = ?", sport.Football).
+		Where("sport = ? and model_version = ?", sport.Football, marginModelVersion).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("margin rating backfill: enumerating stored windows: %w", err)
@@ -418,10 +465,10 @@ func (u *Updater) planMarginBackfillWindow(
 	}
 
 	switch {
-	case key.Year <= marginrating.WarmUpSeason:
+	case key.Year <= marginrating.WarmUpSeasonV2:
 		skip(MarginBackfillUnresolved, fmt.Sprintf(
 			"season %d is at or before the warm-up season %d; the prior chain cannot anchor it",
-			key.Year, marginrating.WarmUpSeason))
+			key.Year, marginrating.WarmUpSeasonV2))
 		return plan
 	case liveOwned && key == liveKey:
 		skip(MarginBackfillLiveOwned,
@@ -561,19 +608,20 @@ func (u *Updater) computeMarginBackfillSeason(tx *gorm.DB, season *marginBackfil
 	if len(resolvable) == 0 {
 		return nil
 	}
-	if season.year < marginrating.WarmUpSeason+1 {
+	if season.year < marginrating.WarmUpSeasonV2+1 {
 		return fmt.Errorf("season %d precedes the first post-warm-up season %d",
-			season.year, marginrating.WarmUpSeason+1)
+			season.year, marginrating.WarmUpSeasonV2+1)
 	}
 
-	input, err := marginload.PriorInput(tx, marginrating.WarmUpSeason, season.year, marginBackfillRowBound)
+	input, err := marginload.PriorInputScoped(
+		tx, marginrating.WarmUpSeasonV2, season.year, marginBackfillRowBound, marginBackfillKickoffFloor)
 	if err != nil {
 		for _, plan := range resolvable {
 			plan.status, plan.reason = MarginBackfillError, fmt.Sprintf("prior input: %v", err)
 		}
 		return nil
 	}
-	prior, err := marginrating.Prepare(season.year, marginrating.WarmUpSeason, input.History)
+	prior, err := marginrating.Prepare(season.year, marginrating.WarmUpSeasonV2, input.History)
 	if err != nil {
 		for _, plan := range resolvable {
 			plan.status, plan.reason = MarginBackfillError, fmt.Sprintf("prepared prior: %v", err)
@@ -610,8 +658,8 @@ func (u *Updater) computeMarginBackfillSeason(tx *gorm.DB, season *marginBackfil
 	// resolved cutoff; each solve filters to its own cutoff internally, so
 	// the strict and inclusive conventions are applied per window by the
 	// math, not by extra queries.
-	games, err := marginload.WindowGamesThrough(
-		tx, season.year, horizon, marginBackfillRowBound-input.GameRows)
+	games, err := marginload.WindowGamesThroughScoped(
+		tx, season.year, horizon, marginBackfillRowBound-input.GameRows, marginBackfillKickoffFloor)
 	if err != nil {
 		for _, plan := range resolvable {
 			plan.status, plan.reason = MarginBackfillError, fmt.Sprintf("same-season donor rows: %v", err)
@@ -640,9 +688,9 @@ func (u *Updater) computeMarginBackfillSeason(tx *gorm.DB, season *marginBackfil
 			plan.status, plan.reason = MarginBackfillError, fmt.Sprintf("solve: %v", err)
 			continue
 		}
-		plan.rows = make([]database.FBSMarginWeekRating, 0, len(rating.Field))
+		plan.rows = make([]database.FBSMarginRatingSnapshot, 0, len(rating.Field))
 		for _, id := range rating.Field {
-			plan.rows = append(plan.rows, database.FBSMarginWeekRating{
+			plan.rows = append(plan.rows, database.FBSMarginRatingSnapshot{
 				Sport:          sport.Football,
 				TeamID:         id,
 				Year:           plan.key.Year,
@@ -733,7 +781,8 @@ func (u *Updater) publishMarginBackfill(seasons []*marginBackfillSeason) {
 				}
 				if exists {
 					plan.status, plan.reason = MarginBackfillExisting,
-						"shadow rows are already stored for this window (fill-only; never overwritten)"
+						"snapshot rows of this model version are already stored for this window "+
+							"(fill-only; never overwritten)"
 					plan.rows = nil
 					continue
 				}
@@ -764,14 +813,16 @@ func (u *Updater) publishMarginBackfill(seasons []*marginBackfillSeason) {
 	}
 }
 
-// backfillWindowExists reports whether any shadow rows are stored for one
-// window key. The window is roster-sized, so reading it all is bounded.
+// backfillWindowExists reports whether any snapshot rows of this run's model
+// version are stored for one window key; other versions' rows are invisible
+// (versions never mutate each other). The window is roster-sized, so reading
+// it all is bounded.
 func backfillWindowExists(tx *gorm.DB, key MarginBackfillKey) (bool, error) {
-	var stored []database.FBSMarginWeekRating
+	var stored []database.FBSMarginRatingSnapshot
 	err := tx.
 		Select("team_id").
-		Where("sport = ? and year = ? and week = ? and postseason = ?",
-			sport.Football, key.Year, key.Week, key.Postseason).
+		Where("sport = ? and year = ? and week = ? and postseason = ? and model_version = ?",
+			sport.Football, key.Year, key.Week, key.Postseason, marginModelVersion).
 		Find(&stored).Error
 	if err != nil {
 		return false, fmt.Errorf("margin rating backfill: checking the stored window %d/%d/%d: %w",

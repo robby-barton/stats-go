@@ -50,15 +50,61 @@ func main() {
 type options struct {
 	warmUp      int64
 	maxGameRows int
+	// kickoffFloor is the pinned donor kickoff instant of the selected
+	// series: version 1 rejects everything before 2000-01-01 (the exact
+	// pre-2000 exclusion of the default), version 2 accepts real historical
+	// kickoffs from the pinned 1900 floor on so dated games through the 1935
+	// warm-up donate.
+	kickoffFloor time.Time
+	// modelVersion stamps the report with the series being compared.
+	modelVersion string
+}
+
+// profileSpec is one comparison profile's pinned values.
+type profileSpec struct {
+	warmUp       int64
+	maxGameRows  int
+	kickoffFloor time.Time
+	modelVersion string
+}
+
+// profile returns the pinned values of one comparison profile: the default
+// stays exactly version 1; version 2 is only reachable through the explicit
+// --profile flag. The second result is false for an unknown name.
+func profile(name string) (profileSpec, bool) {
+	switch name {
+	case "v1":
+		return profileSpec{
+			warmUp:       marginrating.WarmUpSeason,
+			maxGameRows:  32768,
+			kickoffFloor: marginload.ModernKickoffFloor,
+			modelVersion: "fbs-margin-week-rating/1",
+		}, true
+	case "v2":
+		return profileSpec{
+			warmUp:       marginrating.WarmUpSeasonV2,
+			maxGameRows:  131072,
+			kickoffFloor: marginload.HistoricKickoffFloor,
+			modelVersion: "fbs-margin-week-rating/2",
+		}, true
+	default:
+		return profileSpec{}, false
+	}
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("ncaaf-rating-compare", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	manifestPath := flags.String("manifest", "", "path to the replay manifest JSON (required)")
-	warmUp := flags.Int64("warm-up-season", marginrating.WarmUpSeason,
-		"prior recursion warm-up season (end ratings before it are not rebuilt)")
-	maxGameRows := flags.Int("max-game-rows", 32768, "donor game row bound per window")
+	profileName := flags.String("profile", "v1",
+		"rating series to compare: \"v1\" (default: 2004 warm-up, donor kickoffs after "+
+			"2000-01-01) or \"v2\" (fbs-margin-week-rating/2: 1935 warm-up, donor kickoffs "+
+			"after 1900-01-01, larger default donor bound)")
+	warmUp := flags.Int64("warm-up-season", 0,
+		"prior recursion warm-up season (end ratings before it are not rebuilt; "+
+			"default: the selected profile's warm-up)")
+	maxGameRows := flags.Int("max-game-rows", 0,
+		"donor game row bound per window (default: the selected profile's bound)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -68,13 +114,30 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if *manifestPath == "" {
 		return errors.New("--manifest is required")
 	}
-	if *warmUp < 1900 {
+	spec, ok := profile(*profileName)
+	if !ok {
+		return fmt.Errorf("--profile must be one of v1 or v2, got %q", *profileName)
+	}
+	opts := options(spec)
+	// Explicit flags override the profile defaults; the unset defaults keep
+	// each profile's pinned values, so the default v1 run is unchanged.
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if explicit["warm-up-season"] {
+		opts.warmUp = *warmUp
+		if opts.warmUp != spec.warmUp {
+			opts.modelVersion = "custom"
+		}
+	}
+	if explicit["max-game-rows"] {
+		opts.maxGameRows = *maxGameRows
+	}
+	if opts.warmUp < 1900 {
 		return errors.New("--warm-up-season must be at least 1900")
 	}
-	if *maxGameRows <= 0 || *maxGameRows > maxGameRowBound {
+	if opts.maxGameRows <= 0 || opts.maxGameRows > maxGameRowBound {
 		return fmt.Errorf("--max-game-rows must be positive and at most %d", maxGameRowBound)
 	}
-	opts := options{warmUp: *warmUp, maxGameRows: *maxGameRows}
 
 	manifest, err := ncaafreplay.LoadManifest(*manifestPath)
 	if err != nil {
@@ -110,7 +173,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 			"rating candidate and the incumbent raw SRS. Rank movement and overlap " +
 			"describe agreement of published-style orderings; they are not evidence " +
 			"of predictive skill.",
+		ModelVersion: opts.modelVersion,
 		WarmUpSeason: opts.warmUp,
+		DonorFloor:   opts.kickoffFloor,
 		Windows:      []WindowReport{},
 		Limitations:  limitations(),
 	}
@@ -169,7 +234,7 @@ type yearState struct {
 // same verified transaction as the window solves, so every later window of
 // the season reuses this exact prior instead of rebuilding it.
 func prepareYearState(tx *gorm.DB, year int64, opts options) (*yearState, error) {
-	input, err := marginload.PriorInput(tx, opts.warmUp, year, opts.maxGameRows)
+	input, err := marginload.PriorInputScoped(tx, opts.warmUp, year, opts.maxGameRows, opts.kickoffFloor)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +278,8 @@ func compareWindow(tx *gorm.DB, spec ncaafreplay.WindowSpec, state *yearState, o
 		field = append(field, marginrating.FieldTeam{ID: id})
 	}
 
-	games, err := marginload.WindowGames(tx, year, window.StartTime, opts.maxGameRows-state.priorRows)
+	games, err := marginload.WindowGamesScoped(tx, year, window.StartTime,
+		opts.maxGameRows-state.priorRows, opts.kickoffFloor)
 	if err != nil {
 		return WindowReport{}, fmt.Errorf("window %d/%d: %w", year, week, err)
 	}

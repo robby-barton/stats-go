@@ -298,7 +298,7 @@ func (u *Updater) publishRecentRankings(run *priorRun) error {
 // calculation never re-resolves the binding to the published key. The donor
 // reads, candidate solve, and shadow write run only after baseline publication
 // succeeds: a failed read or write is logged and cannot roll back rankings. Nothing
-// reads fbs_margin_week_ratings to compute any published ranking.
+// reads fbs_margin_rating_snapshots to compute any published ranking.
 func (u *Updater) UpdateRecentRankingsWithMargin(priorEnabled bool) error {
 	if u.espn.SportInfo() != espn.CollegeFootball {
 		return errors.New("fbs margin rating: football updater required")

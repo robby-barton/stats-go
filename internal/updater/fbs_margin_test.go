@@ -45,12 +45,13 @@ var marginLatestCutoff = time.Date(2023, time.September, 9, 23, 0, 0, 0, time.UT
 var esUniqueCutoff = time.Date(2023, time.September, 9, 23, 30, 0, 0, time.UTC)
 
 // seedMarginHistory gives the prior chain its warm-up spine: every season
-// from the 2004 warm-up through 2020 needs non-empty FBS membership (an
-// empty donor season with no games solves to zero and carries forward).
+// from the 1935 version-2 warm-up through 2020 needs non-empty FBS
+// membership (an empty donor season with no games solves to zero and
+// carries forward).
 func seedMarginHistory(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	var seasons []database.TeamSeason
-	for year := marginrating.WarmUpSeason; year <= 2020; year++ {
+	for year := marginrating.WarmUpSeasonV2; year <= 2020; year++ {
 		seasons = append(seasons, database.TeamSeason{TeamID: 1, Year: year, FBS: 1, Sport: sport.Football})
 	}
 	if err := db.Create(&seasons).Error; err != nil {
@@ -80,9 +81,9 @@ func seedMarginFixtureEquivalence(t *testing.T, u *Updater) {
 }
 
 // marginRows reads the shadow snapshot rows, newest-relevant window only.
-func marginRows(t *testing.T, db *gorm.DB) []database.FBSMarginWeekRating {
+func marginRows(t *testing.T, db *gorm.DB) []database.FBSMarginRatingSnapshot {
 	t.Helper()
-	var rows []database.FBSMarginWeekRating
+	var rows []database.FBSMarginRatingSnapshot
 	if err := db.Order("team_id asc").Find(&rows).Error; err != nil {
 		t.Fatalf("query fbs_margin_week_ratings: %v", err)
 	}
@@ -90,7 +91,7 @@ func marginRows(t *testing.T, db *gorm.DB) []database.FBSMarginWeekRating {
 }
 
 // marginKeys returns the sorted team IDs of a snapshot.
-func marginKeys(rows []database.FBSMarginWeekRating) []int64 {
+func marginKeys(rows []database.FBSMarginRatingSnapshot) []int64 {
 	ids := make([]int64, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.TeamID)
@@ -109,7 +110,7 @@ func observedMarginLogger(t *testing.T) (*Updater, *observer.ObservedLogs) {
 // version, and FBS-only field.
 //
 //nolint:unparam // the season is 2023 in every updater fixture, by design
-func assertSnapshot(t *testing.T, rows []database.FBSMarginWeekRating,
+func assertSnapshot(t *testing.T, rows []database.FBSMarginRatingSnapshot,
 	year, week, postseason int64, cutoff time.Time, wantIDs []int64,
 ) {
 	t.Helper()
@@ -156,11 +157,12 @@ func computeBothCutoffs(t *testing.T, db *gorm.DB, cutoff time.Time, field []int
 	*marginrating.Rating, *marginrating.Rating,
 ) {
 	t.Helper()
-	input, err := marginload.PriorInput(db, marginrating.WarmUpSeason, 2023, marginDonorRowBound)
+	input, err := marginload.PriorInputScoped(db, marginrating.WarmUpSeasonV2, 2023,
+		marginDonorRowBound, marginKickoffFloor)
 	if err != nil {
 		t.Fatalf("PriorInput: %v", err)
 	}
-	prior, err := marginrating.Prepare(2023, marginrating.WarmUpSeason, input.History)
+	prior, err := marginrating.Prepare(2023, marginrating.WarmUpSeasonV2, input.History)
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -174,7 +176,8 @@ func computeBothCutoffs(t *testing.T, db *gorm.DB, cutoff time.Time, field []int
 	for _, id := range field {
 		teams = append(teams, marginrating.FieldTeam{ID: id})
 	}
-	strictGames, err := marginload.WindowGames(db, 2023, cutoff, marginDonorRowBound-input.GameRows)
+	strictGames, err := marginload.WindowGamesScoped(db, 2023, cutoff,
+		marginDonorRowBound-input.GameRows, marginKickoffFloor)
 	if err != nil {
 		t.Fatalf("strict window games: %v", err)
 	}
@@ -182,7 +185,8 @@ func computeBothCutoffs(t *testing.T, db *gorm.DB, cutoff time.Time, field []int
 	if err != nil {
 		t.Fatalf("strict solve: %v", err)
 	}
-	throughGames, err := marginload.WindowGamesThrough(db, 2023, cutoff, marginDonorRowBound-input.GameRows)
+	throughGames, err := marginload.WindowGamesThroughScoped(db, 2023, cutoff,
+		marginDonorRowBound-input.GameRows, marginKickoffFloor)
 	if err != nil {
 		t.Fatalf("through window games: %v", err)
 	}
@@ -413,7 +417,7 @@ func TestMarginRating_RepeatedRunsReplaceTheWindow(t *testing.T) {
 	assertSnapshot(t, first, 2023, 3, 0, marginLatestCutoff, []int64{1, 2, 3, 4})
 
 	// An older window's retained snapshot that must survive every later run.
-	old := []database.FBSMarginWeekRating{{
+	old := []database.FBSMarginRatingSnapshot{{
 		Sport: sport.Football, TeamID: 1, Year: 2023, Week: 2, Postseason: 0,
 		RatingPoints: 1.5, RatingRank: 1, ThroughKickoff: marginLatestCutoff.Add(-7 * 24 * time.Hour),
 		ModelVersion: "fbs-margin-week-rating/0",
@@ -433,7 +437,7 @@ func TestMarginRating_RepeatedRunsReplaceTheWindow(t *testing.T) {
 	}
 
 	second := marginRows(t, u.db)
-	var current []database.FBSMarginWeekRating
+	var current []database.FBSMarginRatingSnapshot
 	for _, row := range second {
 		if row.Week == 3 {
 			current = append(current, row)
@@ -444,7 +448,7 @@ func TestMarginRating_RepeatedRunsReplaceTheWindow(t *testing.T) {
 		t.Fatal("stale team ID survived the window replacement")
 	}
 	// The retained older window is untouched.
-	var retained []database.FBSMarginWeekRating
+	var retained []database.FBSMarginRatingSnapshot
 	if err := u.db.Where("week = ?", 2).Find(&retained).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +473,7 @@ func TestMarginRating_RefusesStaleOverwrite(t *testing.T) {
 	// later publication before a late re-import rewound the window): the
 	// next snapshot's candidate cutoff is older and must be refused.
 	later := marginLatestCutoff.Add(24 * time.Hour)
-	if err := u.db.Model(&database.FBSMarginWeekRating{}).
+	if err := u.db.Model(&database.FBSMarginRatingSnapshot{}).
 		Where("team_id = ?", 1).
 		Update("through_kickoff", later).Error; err != nil {
 		t.Fatal(err)
@@ -639,7 +643,7 @@ func TestMarginRating_RetryGamesNeverDonate(t *testing.T) {
 	}
 	withoutRetry := marginRows(t, u.db)
 	if err := u.db.Where("sport = ?", sport.Football).
-		Delete(&database.FBSMarginWeekRating{}).Error; err != nil {
+		Delete(&database.FBSMarginRatingSnapshot{}).Error; err != nil {
 		t.Fatal(err)
 	}
 

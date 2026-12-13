@@ -128,7 +128,7 @@ func assertTableSet(t *testing.T, db *gorm.DB) {
 	// produce exactly these tables and no others.
 	expectedTables := []string{
 		"team_names", "team_seasons", "team_week_results", "fbs_season_priors",
-		"fbs_margin_week_ratings",
+		"fbs_margin_week_ratings", "fbs_margin_rating_snapshots",
 		"games", "team_game_stats", "passing_stats", "rushing_stats",
 		"receiving_stats", "return_stats", "kick_stats", "punt_stats",
 		"interception_stats", "fumble_stats", "defensive_stats",
@@ -163,7 +163,10 @@ func assertTableSet(t *testing.T, db *gorm.DB) {
 		"fbs_season_priors": {"season"},
 		// The shadow snapshot shares the published ranking window key.
 		"fbs_margin_week_ratings": {"sport", "team_id", "year", "week", "postseason"},
-		"games":                   {"game_id"},
+		// The versioned snapshot table adds model_version to the key so
+		// separately versioned series never collide.
+		"fbs_margin_rating_snapshots": {"sport", "team_id", "year", "week", "postseason", "model_version"},
+		"games":                       {"game_id"},
 	} {
 		got := primaryKeyColumns(t, db, table)
 		if len(got) != len(want) {
@@ -218,33 +221,36 @@ func assertSeasonPriorKey(t *testing.T, db *gorm.DB) {
 	}
 }
 
-// assertMarginRatingColumnTypes verifies the shadow snapshot table's
-// documented storage contract, including non-null values and double-precision
-// points (never numeric, which stats-web would read as a string).
+// assertMarginRatingColumnTypes verifies the shadow tables' documented
+// storage contract, including non-null values and double-precision points
+// (never numeric, which stats-web would read as a string), for both the
+// retired version-1 table and the versioned snapshot table.
 func assertMarginRatingColumnTypes(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	for column, want := range map[string]string{
-		"sport":           "text",
-		"team_id":         "bigint",
-		"year":            "bigint",
-		"week":            "bigint",
-		"postseason":      "bigint",
-		"rating_rank":     "bigint",
-		"rating_points":   "double precision",
-		"through_kickoff": "timestamp with time zone",
-		"model_version":   "text",
-	} {
-		if got := columnType(t, db, "fbs_margin_week_ratings", column); got != want {
-			t.Errorf("fbs_margin_week_ratings.%s type = %q, want %q", column, got, want)
-		}
-		var nullable string
-		if err := db.Raw(`SELECT is_nullable FROM information_schema.columns
-			WHERE table_schema = 'public' AND table_name = 'fbs_margin_week_ratings'
-			AND column_name = ?`, column).Scan(&nullable).Error; err != nil {
-			t.Fatalf("read %s nullability: %v", column, err)
-		}
-		if nullable != "NO" {
-			t.Errorf("fbs_margin_week_ratings.%s is_nullable = %q, want NO", column, nullable)
+	for _, table := range []string{"fbs_margin_week_ratings", "fbs_margin_rating_snapshots"} {
+		for column, want := range map[string]string{
+			"sport":           "text",
+			"team_id":         "bigint",
+			"year":            "bigint",
+			"week":            "bigint",
+			"postseason":      "bigint",
+			"rating_rank":     "bigint",
+			"rating_points":   "double precision",
+			"through_kickoff": "timestamp with time zone",
+			"model_version":   "text",
+		} {
+			if got := columnType(t, db, table, column); got != want {
+				t.Errorf("%s.%s type = %q, want %q", table, column, got, want)
+			}
+			var nullable string
+			if err := db.Raw(`SELECT is_nullable FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = ?
+				AND column_name = ?`, table, column).Scan(&nullable).Error; err != nil {
+				t.Fatalf("read %s nullability: %v", column, err)
+			}
+			if nullable != "NO" {
+				t.Errorf("%s.%s is_nullable = %q, want NO", table, column, nullable)
+			}
 		}
 	}
 }

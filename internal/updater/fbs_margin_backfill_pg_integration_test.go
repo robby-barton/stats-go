@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/robby-barton/stats-go/internal/database"
+	"github.com/robby-barton/stats-go/internal/ranking/load"
 	"github.com/robby-barton/stats-go/internal/sport"
 )
 
@@ -36,6 +37,7 @@ func TestIntegration_MarginRatingBackfillOnPostgres(t *testing.T) {
 	seedGames(t, db)
 	esUniqueStartTimes(t, db)
 	seedBackfillBowlGames(t, db)
+	seedMarginV2EarlyHistory(t, db)
 	seedBackfillResults(t, db)
 	u := newTestUpdaterOnDB(t, db)
 	before := integrationBackfillBaseline(t, db)
@@ -45,37 +47,44 @@ func TestIntegration_MarginRatingBackfillOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry run on postgres: %v", err)
 	}
-	if dry.WindowsFilled != 4 || dry.RowsWritten != 0 || dry.SkippedLiveOwned != 1 ||
+	if dry.WindowsFilled != 6 || dry.RowsWritten != 0 || dry.SkippedLiveOwned != 1 ||
 		dry.SkippedUnresolved != 1 {
 		t.Fatalf("dry run counts: filled %d rows %d live %d unresolved %d",
 			dry.WindowsFilled, dry.RowsWritten, dry.SkippedLiveOwned, dry.SkippedUnresolved)
 	}
 	if rows := backfillRows(t, db); len(rows) != 0 {
-		t.Fatalf("the dry run wrote %d shadow rows on postgres", len(rows))
+		t.Fatalf("the dry run wrote %d snapshot rows on postgres", len(rows))
 	}
 	assertBaselineUnchanged(t, db, before)
 
-	// Apply: the four eligible windows are stored through the publication
+	// Apply: the six eligible windows are stored through the publication
 	// lock with the documented cutoffs and conventions.
 	apply, err := u.MarginRatingBackfill(MarginBackfillOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("apply on postgres: %v", err)
 	}
-	if apply.WindowsFilled != 4 || apply.RowsWritten != 16 {
-		t.Fatalf("apply counts: filled %d rows %d, want 4/16",
+	if apply.WindowsFilled != 6 || apply.RowsWritten != 20 {
+		t.Fatalf("apply counts: filled %d rows %d, want 6/20",
 			apply.WindowsFilled, apply.RowsWritten)
 	}
 	ids := []int64{1, 2, 3, 4}
 	assertWindowRatings(t, db, 2023, 1, 0, backfillWeek1Cutoff, ids,
-		expectedBackfillField(t, db, backfillWeek1Cutoff, false))
+		expectedBackfillField(t, db, 2023, backfillWeek1Cutoff, false))
 	assertWindowRatings(t, db, 2023, 2, 0, backfillWeek2Cutoff, ids,
-		expectedBackfillField(t, db, backfillWeek2Cutoff, false))
+		expectedBackfillField(t, db, 2023, backfillWeek2Cutoff, false))
 	assertWindowRatings(t, db, 2023, 3, 0, backfillFallback, ids,
-		expectedBackfillField(t, db, backfillFallback, true))
+		expectedBackfillField(t, db, 2023, backfillFallback, true))
 	assertWindowRatings(t, db, 2022, 2, 1, backfillFinal2022, ids, nil)
 	if rows := backfillRowsForWindow(t, db, 2023, 3, 1); len(rows) != 0 {
 		t.Fatalf("the live-owned final was filled with %d rows", len(rows))
 	}
+	// The first published season of the version-2 series is included.
+	anchor, ok, err := load.RegularWeekAnchor(db, sport.Football, 1936, 2)
+	if err != nil || !ok {
+		t.Fatalf("1936 week 2 anchor: ok=%v err=%v", ok, err)
+	}
+	assertWindowRatings(t, db, 1936, 2, 0, anchor, []int64{1, 2},
+		expectedBackfillField(t, db, 1936, anchor, false))
 	assertBaselineUnchanged(t, db, before)
 
 	// Rerun: exactly idempotent, every window reports existing.
@@ -84,15 +93,15 @@ func TestIntegration_MarginRatingBackfillOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rerun on postgres: %v", err)
 	}
-	if rerun.WindowsFilled != 0 || rerun.RowsWritten != 0 || rerun.SkippedExisting != 4 {
-		t.Fatalf("rerun counts: filled %d rows %d existing %d, want 0/0/4",
+	if rerun.WindowsFilled != 0 || rerun.RowsWritten != 0 || rerun.SkippedExisting != 6 {
+		t.Fatalf("rerun counts: filled %d rows %d existing %d, want 0/0/6",
 			rerun.WindowsFilled, rerun.RowsWritten, rerun.SkippedExisting)
 	}
 	afterSecond := backfillRows(t, db)
-	if !slices.EqualFunc(afterFirst, afterSecond, func(a, b database.FBSMarginWeekRating) bool {
+	if !slices.EqualFunc(afterFirst, afterSecond, func(a, b database.FBSMarginRatingSnapshot) bool {
 		return a == b
 	}) {
-		t.Fatal("the rerun changed stored shadow rows on postgres")
+		t.Fatal("the rerun changed stored snapshot rows on postgres")
 	}
 	assertBaselineUnchanged(t, db, before)
 }

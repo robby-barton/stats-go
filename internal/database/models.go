@@ -84,9 +84,12 @@ func (FBSSeasonPrior) TableName() string {
 }
 
 // FBSMarginWeekRating is one team's FBS margin-strength rating for a
-// published ranking window. Only the scheduled football worker writes it.
-// It is never an input to the ranking pipeline, published SRS/composite
-// numbers, or stats-web.
+// published ranking window in the retired version-1 series
+// (fbs-margin-week-rating/1). It is kept — additive migration, byte-for-byte
+// preservation of every stored row — but nothing writes it anymore: the
+// scheduled worker and the historical backfill write the versioned
+// FBSMarginRatingSnapshot table instead. It is never an input to the
+// ranking pipeline, published SRS/composite numbers, or stats-web.
 //
 // The primary key matches team_week_results' published-window key
 // (sport, team_id, year, week, postseason). Each scheduled run replaces the
@@ -112,6 +115,43 @@ type FBSMarginWeekRating struct {
 
 func (FBSMarginWeekRating) TableName() string {
 	return "fbs_margin_week_ratings"
+}
+
+// FBSMarginRatingSnapshot is one team's FBS margin-strength rating for a
+// published ranking window in the versioned snapshot series (version 2 and
+// later). It carries the exact same columns and type semantics as the
+// retired version-1 table FBSMarginWeekRating, with model_version added to
+// the primary key so separately versioned series coexist in one table and
+// never mutate each other's rows: every read, replace, delete, and stale
+// guard is filtered to exactly one model version.
+//
+// It is never an input to the ranking pipeline, published SRS/composite
+// numbers, or stats-web.
+//
+// The primary key matches team_week_results' published-window key
+// (sport, team_id, year, week, postseason) plus model_version. Each
+// scheduled run replaces the rows of exactly its own resolved window and
+// model version atomically — stale team IDs from a shrunken field disappear
+// with the replacement — and keeps every other window's, version's, and
+// older snapshot's rows intact. ThroughKickoff records the exact window
+// cutoff the snapshot was computed through (the latest included kickoff),
+// and ModelVersion pins the rating math that produced the points.
+type FBSMarginRatingSnapshot struct {
+	Sport        sport.Sport `json:"sport" gorm:"column:sport;primaryKey;default:ncaaf"`
+	TeamID       int64       `json:"team_id" gorm:"column:team_id;primaryKey;not null"`
+	Year         int64       `json:"year" gorm:"column:year;primaryKey;not null"`
+	Week         int64       `json:"week" gorm:"column:week;primaryKey;not null"`
+	Postseason   int64       `json:"postseason" gorm:"column:postseason;primaryKey"`
+	ModelVersion string      `json:"model_version" gorm:"column:model_version;primaryKey;not null"`
+	RatingPoints float64     `json:"rating_points" gorm:"column:rating_points;type:double precision;not null"`
+	RatingRank   int64       `json:"rating_rank" gorm:"column:rating_rank;not null"`
+	// ThroughKickoff is the resolved window cutoff: every donor game in the
+	// snapshot kicked off at or before this instant.
+	ThroughKickoff time.Time `json:"through_kickoff" gorm:"column:through_kickoff;not null"`
+}
+
+func (FBSMarginRatingSnapshot) TableName() string {
+	return "fbs_margin_rating_snapshots"
 }
 
 type Game struct {
