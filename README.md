@@ -187,7 +187,8 @@ make ranker           # build and run ranker
 make updater          # build and run updater
 make test             # run the default (hermetic) test suite
 make test-integration # run integration tests against a disposable PostgreSQL 16 container
-make test-all         # run both suites
+make test-smoke       # verify container startup and migration gating
+make test-all         # run all three test suites
 make lint             # run golangci-lint
 make format           # go fmt
 ```
@@ -202,6 +203,10 @@ loopback host/port, a dedicated non-superuser `CREATEDB` role and control
 database, and a test-only marker), refuse inherited libpq environment, and never
 touch production or ESPN. CI (pull requests and deploys) runs the same
 bootstrap; the run is checked so each required test must actually pass.
+
+Use `make test-smoke` to verify container startup and migration gating in an
+isolated Compose project. See [Testing](docs/testing.md) for requirements and
+what each suite covers.
 
 ## Project Structure
 

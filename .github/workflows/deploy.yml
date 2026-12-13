@@ -22,6 +22,11 @@ jobs:
   integration-test:
     name: Integration Test
     uses: ./.github/workflows/integration-test.yml
+  # Visible for signal only: not added to the deploy job's needs until the
+  # smoke test is stable on PRs (see docs/testing.md).
+  compose-smoke:
+    name: Compose Smoke
+    uses: ./.github/workflows/compose-smoke.yml
   deploy:
     name: Build and push
     runs-on: ubuntu-latest

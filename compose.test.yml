@@ -1,0 +1,96 @@
+# Standalone Compose smoke environment (Phase 4): exercises the real
+# Dockerfile image against a disposable PostgreSQL 16 with the same
+# dependency graph as docker-compose.yml. This file is self-contained and
+# must never be used for deployment:
+#
+#   - no published ports and no host networking (also independent from the
+#     integration-test runner on 55432)
+#   - no persistent volume: database state lives on a tmpfs and every run
+#     starts from an empty schema
+#   - no production .env: all credentials are fixed test-only values passed
+#     explicitly below
+#   - DEPLOY_SCRIPT is empty so the deploy coalescer never runs the site
+#     build script from a smoke run
+#
+# The runner (scripts/compose-smoke.sh) supplies a unique project name and,
+# for the failure path, overrides SMOKE_MIGRATION_DB so only the migrator
+# connects to a deliberately missing database.
+name: stats-smoke
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: "no"
+    networks: [smoke]
+    environment:
+      POSTGRES_USER: smoke
+      POSTGRES_PASSWORD: smoke
+      POSTGRES_DB: smoke
+      TZ: America/New_York
+      PGTZ: America/New_York
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "smoke", "-d", "smoke"]
+      interval: 5s
+      retries: 12
+      start_period: 10s
+      timeout: 5s
+
+  migrate-schema:
+    build: .
+    restart: "no"
+    networks: [smoke]
+    environment:
+      API_ENV: test
+      PG_HOST: db
+      PG_PORT: "5432"
+      PG_USER: smoke
+      PG_PASSWORD: smoke
+      PG_DBNAME: ${SMOKE_MIGRATION_DB:-smoke}
+      PG_SSLMODE: disable
+      TZ: America/New_York
+    # Override the image entrypoint (updater schedule) to run the one-shot
+    # schema migration, mirroring docker-compose.yml.
+    entrypoint: ["/migrate-schema"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  updater:
+    build: .
+    restart: "no"
+    networks: [smoke]
+    environment:
+      API_ENV: test
+      PG_HOST: db
+      PG_PORT: "5432"
+      PG_USER: smoke
+      PG_PASSWORD: smoke
+      PG_DBNAME: smoke
+      PG_SSLMODE: disable
+      TZ: America/New_York
+      # Opt-in women's basketball polling: the smoke test asserts the
+      # scheduler registers the women's jobs.
+      NCAAW_POLLING: "true"
+      # Never run the site deploy script from a smoke run.
+      DEPLOY_SCRIPT: ""
+      ALERT_EMAIL_TO: ""
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USER: ""
+      SMTP_PASS: ""
+      SMTP_FROM: ""
+      CF_PAGES_PROJECT: ""
+      DEPLOY_BRANCH: ""
+      CLOUDFLARE_API_TOKEN: ""
+      CLOUDFLARE_ACCOUNT_ID: ""
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate-schema:
+        condition: service_completed_successfully
+
+networks:
+  smoke:
+    internal: true
