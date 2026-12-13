@@ -185,10 +185,23 @@ stored table is never read or written, and nothing changes.
 ```sh
 make ranker           # build and run ranker
 make updater          # build and run updater
-go test ./...         # run all tests
+make test             # run the default (hermetic) test suite
+make test-integration # run integration tests against a disposable PostgreSQL 16 container
+make test-all         # run both suites
 make lint             # run golangci-lint
 make format           # go fmt
 ```
+
+`make test-integration` requires Docker and `jq`. It starts a disposable
+`postgres:16-alpine` container on `127.0.0.1:55432` with temporary storage and
+random test-only credentials. Each scenario gets its own database, which is
+dropped after the test; the container is removed when the runner exits. The tests
+**fail rather than skip** without that bootstrap: they require the explicit
+`STATS_TEST_PG_*` contract documented in `internal/integration` (numeric
+loopback host/port, a dedicated non-superuser `CREATEDB` role and control
+database, and a test-only marker), refuse inherited libpq environment, and never
+touch production or ESPN. CI (pull requests and deploys) runs the same
+bootstrap; the run is checked so each required test must actually pass.
 
 ## Project Structure
 
@@ -228,8 +241,11 @@ through the shared site build trigger, even before the frontend displays them.
 
 ## CI/CD
 
-GitHub Actions runs two workflows:
+GitHub Actions runs two top-level workflows:
 
 - **Pull Requests** — lint and test on PRs targeting master
 - **Deploy** — lint, test, build Docker image, and push to DigitalOcean
   Container Registry on merge to master
+
+Both also invoke the shared integration-test workflow, which runs the
+disposable-PostgreSQL integration suite (see Development above).

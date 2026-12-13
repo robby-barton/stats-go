@@ -4,43 +4,23 @@ package ncaafreplay
 
 import (
 	"context"
-	"net/url"
 	"os"
-	"strconv"
-	"strings"
 	"testing"
 
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	gormlog "gorm.io/gorm/logger"
-
 	"github.com/robby-barton/stats-go/internal/database"
+	"github.com/robby-barton/stats-go/internal/integration"
 )
 
 // Optional disposable-PostgreSQL coverage: exercises the verified read-only
 // transaction and the full capture/verify cycle against a real server. It
-// never runs in default CI — it is skipped unless STATS_TEST_PG_DSN is set,
-// and the DSN must point at a disposable database (never production).
+// never runs in default CI — it fails rather than skips unless the
+// STATS_TEST_PG_* contract (see internal/integration) is set, and the
+// helper provisions a unique fixture database on the disposable loopback
+// server (never production). `make test-integration` bootstraps it.
 func TestReadOnlyReplayAgainstDisposablePostgreSQL(t *testing.T) {
-	dsn := os.Getenv("STATS_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("STATS_TEST_PG_DSN not set; skipping disposable PostgreSQL coverage")
-	}
-	params := dsnParams(t, dsn)
-	if params.Host != "localhost" && params.Host != "127.0.0.1" && params.Host != "::1" {
-		t.Fatal("integration test requires a disposable loopback database")
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger: gormlog.Default.LogMode(gormlog.Silent),
-	})
-	if err != nil {
-		t.Fatalf("open disposable postgres: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
+	fixture := integration.NewFixture(t, "ncaafreplay_replay")
+	db := fixture.Open(t)
+	params := &fixture.Params
 	models := []any{&database.Game{}, &database.TeamSeason{}, &database.TeamName{}}
 	for _, model := range models {
 		if db.Migrator().HasTable(model) {
@@ -91,44 +71,4 @@ func TestReadOnlyReplayAgainstDisposablePostgreSQL(t *testing.T) {
 			t.Fatalf("read-only transaction wrote rows in %s: %d -> %d", table, *before, after)
 		}
 	}
-}
-
-// dsnParams extracts connection parameters from a keyword/value or URL DSN so
-// the transaction path opens its own verified read-only connection to the
-// same disposable server.
-func dsnParams(t *testing.T, dsn string) *database.DBParams {
-	t.Helper()
-	params := &database.DBParams{Port: 5432}
-	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
-		parsed, err := url.Parse(dsn)
-		if err != nil {
-			t.Fatalf("parse DSN: %v", err)
-		}
-		params.Host = parsed.Hostname()
-		if port, err := strconv.ParseInt(parsed.Port(), 10, 64); err == nil {
-			params.Port = port
-		}
-		params.User = parsed.User.Username()
-		params.Password, _ = parsed.User.Password()
-		params.DBName = strings.TrimPrefix(parsed.Path, "/")
-		query := parsed.Query()
-		params.SSLMode = query.Get("sslmode")
-		return params
-	}
-	values := map[string]string{}
-	for _, field := range strings.Fields(dsn) {
-		key, value, found := strings.Cut(field, "=")
-		if found {
-			values[key] = value
-		}
-	}
-	params.Host = values["host"]
-	params.User = values["user"]
-	params.Password = values["password"]
-	params.DBName = values["dbname"]
-	params.SSLMode = values["sslmode"]
-	if port, err := strconv.ParseInt(values["port"], 10, 64); err == nil && port > 0 {
-		params.Port = port
-	}
-	return params
 }
