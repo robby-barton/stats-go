@@ -15,3 +15,7 @@ jobs:
   integration-test:
     name: Integration Test
     uses: ./.github/workflows/integration-test.yml
+  # Visible but not a required branch-protection check during rollout.
+  compose-smoke:
+    name: Compose Smoke
+    uses: ./.github/workflows/compose-smoke.yml

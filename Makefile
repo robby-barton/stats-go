@@ -1,4 +1,4 @@
-.PHONY: format refresh-module download-modules modules clean migrate updater ranker test test-integration test-all
+.PHONY: format refresh-module download-modules modules clean migrate updater ranker test test-integration test-smoke test-all
 
 format:
 	@go fmt ./...
@@ -34,7 +34,11 @@ test:
 test-integration:
 	@scripts/test-integration.sh
 
-test-all: test test-integration
+# Full Compose smoke test: real image, disposable PostgreSQL, graceful shutdown.
+test-smoke:
+	@bash scripts/compose-smoke.sh
+
+test-all: test test-integration test-smoke
 
 lint:
 	@golangci-lint run --config=.golangci.yml ./cmd/... ./internal/...
