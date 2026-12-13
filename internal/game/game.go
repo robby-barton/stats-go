@@ -94,6 +94,12 @@ func GetSingleGame(
 	parsedGame.parseTeamInfo(res, sp, log)
 	if sp == espn.CollegeFootball {
 		parsedGame.parsePlayerStats(res, log)
+		if parsedGame.Info.GameID == gameID {
+			parsedGame.parseDrives(res, sp, log)
+		} else {
+			log.Warnf("game %d: summary event ID %d does not match; offensive_drives_v1 stays unknown",
+				gameID, parsedGame.Info.GameID)
+		}
 	}
 
 	return parsedGame, nil

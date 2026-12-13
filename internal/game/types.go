@@ -26,10 +26,16 @@ type Info struct {
 
 // TeamGameStats holds a single team's box-score team statistics.
 type TeamGameStats struct {
-	GameID             int64
-	TeamID             int64
-	Score              int64
-	Drives             int64
+	GameID int64
+	TeamID int64
+	Score  int64
+	Drives int64
+	// OffensiveDrivesV1 is the v1 validated offensive-drive count derived
+	// from the ESPN site.api summary drive chart (football only). NIL means
+	// unknown: the chart was absent, unverifiable, or the sport is not
+	// football. It is deliberately additive to the legacy heuristic Drives
+	// count so the two denominators are never silently mixed.
+	OffensiveDrivesV1  *int64
 	PassYards          int64
 	Completions        int64
 	CompletionAttempts int64

@@ -1,0 +1,1392 @@
+{
+ "drives": {
+  "previous": [
+   {
+    "id": "4018567762",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 1
+     }
+    },
+    "offensivePlays": 7,
+    "result": "PUNT",
+    "description": "7 plays, 27 yards, 3:27",
+    "plays": [
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567763",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 1
+     }
+    },
+    "offensivePlays": 10,
+    "result": "MISSED FG",
+    "description": "10 plays, 43 yards, 5:06",
+    "plays": [
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "60",
+       "abbreviation": "FGM"
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567764",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 1
+     }
+    },
+    "offensivePlays": 3,
+    "result": "PUNT",
+    "description": "3 plays, 7 yards, 0:54",
+    "plays": [
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567765",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 1
+     }
+    },
+    "offensivePlays": 1,
+    "result": "FUMBLE",
+    "description": "1 play, 0 yards, 0:06",
+    "plays": [
+     {
+      "type": {
+       "id": "29",
+       "abbreviation": null
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567766",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 1
+     }
+    },
+    "offensivePlays": 8,
+    "result": "DOWNS",
+    "description": "8 plays, 25 yards, 3:49",
+    "plays": [
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "69",
+       "abbreviation": "F"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567767",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 1
+     }
+    },
+    "offensivePlays": 3,
+    "result": "PUNT",
+    "description": "3 plays, 8 yards, 1:43",
+    "plays": [
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "2",
+       "abbreviation": "EP"
+      }
+     },
+     {
+      "type": {
+       "id": "14",
+       "abbreviation": null
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567768",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 5,
+    "result": "TD",
+    "description": "5 plays, 35 yards, 1:45",
+    "plays": [
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "68",
+       "abbreviation": "TD"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     }
+    ]
+   },
+   {
+    "id": "4018567769",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 0,
+    "result": null,
+    "description": "0 plays, 0 yards, 0:00",
+    "plays": [
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677610",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 0,
+    "result": "TD",
+    "description": "0 plays, 0 yards, 0:00",
+    "plays": [
+     {
+      "type": {
+       "id": "32",
+       "abbreviation": "TD"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677611",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 8,
+    "result": "PUNT",
+    "description": "8 plays, 37 yards, 5:14",
+    "plays": [
+     {
+      "type": {
+       "id": "53",
+       "abbreviation": "K"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677612",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 12,
+    "result": "FG",
+    "description": "12 plays, 92 yards, 5:35",
+    "plays": [
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "59",
+       "abbreviation": "FG"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677614",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 3,
+    "result": "PUNT",
+    "description": "3 plays, -9 yards, 0:56",
+    "plays": [
+     {
+      "type": {
+       "id": "53",
+       "abbreviation": "K"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     },
+     {
+      "type": {
+       "id": "9",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "14",
+       "abbreviation": null
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677615",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 3,
+    "result": "PUNT",
+    "description": "3 plays, -23 yards, 0:49",
+    "plays": [
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "9",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "7",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "14",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677616",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 2
+     }
+    },
+    "offensivePlays": 3,
+    "result": "PUNT",
+    "description": "3 plays, 0 yards, 0:18",
+    "plays": [
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     },
+     {
+      "type": {
+       "id": "2",
+       "abbreviation": "EP"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677618",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 3
+     }
+    },
+    "offensivePlays": 6,
+    "result": "PUNT",
+    "description": "6 plays, 39 yards, 2:59",
+    "plays": [
+     {
+      "type": {
+       "id": "53",
+       "abbreviation": "K"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "7",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677619",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 3
+     }
+    },
+    "offensivePlays": 15,
+    "result": "PUNT",
+    "description": "15 plays, 52 yards, 7:32",
+    "plays": [
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677620",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 3
+     }
+    },
+    "offensivePlays": 5,
+    "result": "PUNT",
+    "description": "5 plays, 19 yards, 2:41",
+    "plays": [
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "8",
+       "abbreviation": "PEN"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "7",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "52",
+       "abbreviation": "PUNT"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677621",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 3
+     }
+    },
+    "offensivePlays": 17,
+    "result": "MISSED FG",
+    "description": "17 plays, 61 yards, 9:07",
+    "plays": [
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "2",
+       "abbreviation": "EP"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "9",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "18",
+       "abbreviation": "BFG"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677622",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 4
+     }
+    },
+    "offensivePlays": 13,
+    "result": "FG",
+    "description": "13 plays, 68 yards, 5:55",
+    "plays": [
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "59",
+       "abbreviation": "FG"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677624",
+    "team": {
+     "id": "38"
+    },
+    "start": {
+     "period": {
+      "number": 4
+     }
+    },
+    "offensivePlays": 8,
+    "result": "TD",
+    "description": "8 plays, 75 yards, 1:03",
+    "plays": [
+     {
+      "type": {
+       "id": "53",
+       "abbreviation": "K"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "7",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "67",
+       "abbreviation": "TD"
+      }
+     },
+     {
+      "type": {
+       "id": "21",
+       "abbreviation": "TO"
+      }
+     }
+    ]
+   },
+   {
+    "id": "40185677626",
+    "team": {
+     "id": "59"
+    },
+    "start": {
+     "period": {
+      "number": 4
+     }
+    },
+    "offensivePlays": 5,
+    "result": "MISSED FG",
+    "description": "5 plays, 48 yards, 0:37",
+    "plays": [
+     {
+      "type": {
+       "id": "53",
+       "abbreviation": "K"
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "3",
+       "abbreviation": null
+      }
+     },
+     {
+      "type": {
+       "id": "24",
+       "abbreviation": "REC"
+      }
+     },
+     {
+      "type": {
+       "id": "5",
+       "abbreviation": "RUSH"
+      }
+     },
+     {
+      "type": {
+       "id": "18",
+       "abbreviation": "BFG"
+      }
+     },
+     {
+      "type": {
+       "id": "66",
+       "abbreviation": "EG"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

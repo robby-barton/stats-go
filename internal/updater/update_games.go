@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	"github.com/robby-barton/stats-go/internal/database"
 	"github.com/robby-barton/stats-go/internal/espn"
@@ -102,6 +104,7 @@ func teamStatsToDB(in []game.TeamGameStats) []database.TeamGameStats {
 			TeamID:             s.TeamID,
 			Score:              s.Score,
 			Drives:             s.Drives,
+			OffensiveDrivesV1:  s.OffensiveDrivesV1,
 			PassYards:          s.PassYards,
 			Completions:        s.Completions,
 			CompletionAttempts: s.CompletionAttempts,
@@ -338,8 +341,19 @@ func (u *Updater) insertGameInfo(parsed *game.ParsedGameInfo) error {
 			return crossSportCollision(tx, dbGameInfo.GameID, sp)
 		}
 
+		teamSet, err := teamStatsConflictSet(tx)
+		if err != nil {
+			return fmt.Errorf("building team_game_stats conflict set: %w", err)
+		}
+
 		specs := []upsertSpec{
-			{value: teamStatsToDB(parsed.TeamStats)},
+			{
+				value: teamStatsToDB(parsed.TeamStats),
+				conflictColumns: []clause.Column{
+					{Name: gameIDColumn}, {Name: "team_id"},
+				},
+				conflictSet: &teamSet,
+			},
 			{value: passingStatsToDB(parsed.PassingStats)},
 			{value: rushingStatsToDB(parsed.RushingStats)},
 			{value: receivingStatsToDB(parsed.ReceivingStats)},
@@ -362,11 +376,15 @@ func (u *Updater) insertGameInfo(parsed *game.ParsedGameInfo) error {
 	})
 }
 
-// upsertSpec describes one upsert: the value to insert and, optionally, the
-// explicit conflict-target columns (nil lets the database infer them).
+// upsertSpec describes one upsert: the value to insert, optionally the
+// explicit conflict-target columns (nil lets the database infer them), and
+// optionally an explicit DO UPDATE assignment set that replaces the default
+// update-everything behavior (used where some columns must survive a
+// conflict unchanged).
 type upsertSpec struct {
 	value           any
 	conflictColumns []clause.Column
+	conflictSet     *clause.Set
 }
 
 // upsertAll runs each spec as an upsert (OnConflict UpdateAll) within the
@@ -377,17 +395,71 @@ func upsertAll(tx *gorm.DB, specs []upsertSpec) error {
 		if isEmptyUpsert(spec.value) {
 			continue // nothing to insert for this stats table
 		}
+		onConflict := clause.OnConflict{
+			Columns: spec.conflictColumns,
+		}
+		if spec.conflictSet != nil {
+			onConflict.DoUpdates = *spec.conflictSet
+		} else {
+			onConflict.UpdateAll = true // upsert
+		}
 		if err := tx.
-			Clauses(clause.OnConflict{
-				UpdateAll: true, // upsert
-				Columns:   spec.conflictColumns,
-			}).
+			Clauses(onConflict).
 			Create(spec.value).Error; err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// teamStatsConflictSet builds the ON CONFLICT DO UPDATE assignments for
+// team_game_stats upserts. Three column classes behave differently:
+//
+//   - ordinary stat columns take the incoming value, so score corrections
+//     and reimports still update them;
+//   - the legacy heuristic `drives` column is never rewritten by an upsert.
+//     Its historical positives came from a retired importer that used a
+//     different definition, and current parses leave it zero — an
+//     unguarded update would silently erase history on any reimport;
+//   - `offensive_drives_v1` falls back to the incumbent value when the
+//     incoming count is unknown (NULL): an unavailable chart must not
+//     clobber a previously verified count, while a known incoming value is a
+//     valid correction and overwrites.
+//
+// The whole guard is part of the single INSERT ... ON CONFLICT statement, so
+// the read-modify-write is atomic on both PostgreSQL and SQLite.
+func teamStatsConflictSet(tx *gorm.DB) (clause.Set, error) {
+	sch, err := schema.Parse(&database.TeamGameStats{}, &schemaCache, tx.NamingStrategy)
+	if err != nil {
+		return nil, err
+	}
+	set := make(clause.Set, 0, len(sch.Fields))
+	for _, field := range sch.Fields {
+		if field.PrimaryKey {
+			continue
+		}
+		switch field.DBName {
+		case "drives":
+			continue // legacy heuristic count survives every upsert
+		case "offensive_drives_v1":
+			set = append(set, clause.Assignment{
+				Column: clause.Column{Name: field.DBName},
+				Value: gorm.Expr(
+					"COALESCE(EXCLUDED.offensive_drives_v1, team_game_stats.offensive_drives_v1)"),
+			})
+		default:
+			set = append(set, clause.Assignment{
+				Column: clause.Column{Name: field.DBName},
+				Value:  gorm.Expr("EXCLUDED." + field.DBName),
+			})
+		}
+	}
+	return set, nil
+}
+
+// schemaCache backs schema.Parse for teamStatsConflictSet
+// (parse is cached process-wide; the model never changes at runtime).
+var schemaCache sync.Map //nolint:gochecknoglobals // immutable gorm schema cache, like espn clients
 
 // isEmptyUpsert reports whether an upsert value carries no rows. Single-model
 // values (structs, or pointers to structs) are always inserted; slices are
