@@ -16,7 +16,7 @@
 #
 # Extra arguments are appended to the go test invocation (e.g. -v). The
 # result check is strict and never relaxed: the run passes only if each of
-# the four required tests actually ran and passed (skipped or excluded
+# the six required tests actually ran and passed (skipped or excluded
 # tests cannot turn the run green) and the go test command itself succeeded.
 # To debug a single test, provision a server yourself and export the
 # STATS_TEST_PG_* contract from internal/integration.
@@ -99,8 +99,10 @@ jq -r 'select(.Test != null and (.Action == "pass" or .Action == "fail" or .Acti
 check_results() {
   local required package test_name actions
   for required in \
+    database:TestIntegration_SchemaContractOnPostgres \
     updater:TestIntegration_FreezeOnPostgres \
     updater:TestIntegration_RebuildPublicationOnPostgres \
+    updater:TestIntegration_GameConflictGuardOnPostgres \
     updater:TestIntegration_NCAAWBackfillOnPostgres \
     ncaafreplay:TestReadOnlyReplayAgainstDisposablePostgreSQL; do
     package="github.com/robby-barton/stats-go/internal/${required%%:*}"
