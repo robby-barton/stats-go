@@ -11,6 +11,18 @@ Format rules:
 
 ## Active
 
+### Legacy `team_game_stats.drives` column holds retired heuristic counts
+
+The `drives` column is populated only for games ingested before November
+2022 by the predecessor Python importer, whose heuristic counted kickoff
+returns and shootout tries as drives (issue #120). The Go importer always
+writes 0 for new games, and the upsert conflict set
+(`updater.teamStatsConflictSet`) never rewrites the column, so historical
+positives survive reimports. The validated replacement lives in the additive
+`offensive_drives_v1` column (see docs/design-decisions.md). The column is
+not yet dropped because stats-web or ad-hoc tooling may still read it; a
+migration that drops it should land only after consumers are verified moved.
+
 ### Deployer `stop()` neither cancels nor joins an in-flight deploy
 
 The deployer's `stop()` only closes the trigger channel: a deploy script

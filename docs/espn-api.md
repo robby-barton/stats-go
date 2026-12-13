@@ -191,6 +191,50 @@ Football imports team and player box-score stats. Both basketball sports use
 only the header to store the game and the two teams’ scores; they do not run
 through the football box-score parsers.
 
+**Football drive chart (`drives.previous`), verified live 2026-12 against
+events 401864494, 401856776, 401628439, 401403944, and 232352306:**
+
+The optional `drives.previous` array lists drive *attempts*, not offensive
+possessions: it mixes in kickoff-return-only rows, standalone penalty rows,
+and (in shootout-format overtime rounds) two-point-only tries. `GamePackage`
+captures the object raw so a malformed chart can never fail the summary
+decode; `internal/game/parse_drives.go` decodes and validates it afterwards.
+
+The v1 offensive-series rule requires a positive `offensivePlays` count and
+at least one identifiable play other than a kickoff/return, administrative
+marker, or conversion try. Result labels are never used: ESPN can label
+shootout tries `TD`, and administrative rows often carry no label at all.
+Real end-of-half series and normal overtime possessions count. Some older
+charts give a kickoff return a positive count; the play-type check excludes
+those return-only records.
+
+The count is stored only when the chart passes every check in
+`offensiveDriveCounts`; otherwise BOTH teams stay NULL (unknown), never zero:
+
+- mismatched event identity, game not final/completed, or chart absent,
+  empty, or undecodable;
+- a record with unknown team, unknown/duplicate drive ID, unknown start
+  period, or an unusable offensive play count;
+- a record claiming offensive plays with no classifiable series;
+- a competitor with no qualifying series;
+- a chart that does not span all four regulation quarters (a chart can list
+  both teams while covering only Q1 — event 232352306);
+- a per-side offensive play total below the box-score floor
+  (`rushingAttempts + completionAttempts`) when usable. This is a heuristic
+  lower bound to help detect missing drives, not an equality requirement.
+
+Coverage limits (no heuristic *proves* completeness): a chart can span all
+four quarters and clear the floor while missing individual drives; the floor
+is skipped for eras without usable box stats; OT-round count beyond the
+chart's own max period is unverifiable; a pre-2021 deep-OT game's full
+possession rounds count like regulation drives (correct for that era).
+Verified outcomes: 401864494 → 10/10 (including the real 2-play end-of-half
+series); 401628439 → 18/19 raw minus 6 shootout tries per side = 12/13;
+401403944 → 13/12 raw minus the type-12 no-snap end-of-half return record =
+12/12; 401856776 → 10/11 raw minus a standalone-penalty and a
+kickoff-return-TD row = 10/9 without invalidating the chart; 401416648 (no
+drives object) and 232352306 (Q1 only) → NULL pair.
+
 **Verified basketball facts (live 2026-08-30, 2025-26 and 2024-25 games):**
 
 - The header reports the game's own season (year/type), not the current

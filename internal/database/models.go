@@ -103,26 +103,36 @@ func (Game) TableName() string {
 	return "games"
 }
 
+// TeamGameStats holds one team's box score for one game. The legacy drives
+// column is the retired Python-era heuristic count (see docs/espn-api.md);
+// offensive_drives_v1 is the nullable, versioned replacement populated only
+// from an ESPN drive chart that passes validation. The updater preserves
+// legacy values and only overwrites v1 values when the incoming count is known.
 type TeamGameStats struct {
-	GameID             int64 `json:"game_id" gorm:"column:game_id;primaryKey;not null"`
-	TeamID             int64 `json:"team_id" gorm:"column:team_id;primaryKey;not null"`
-	Score              int64 `json:"score" gorm:"column:score"`
-	Drives             int64 `json:"drives" gorm:"column:drives"`
-	PassYards          int64 `json:"pass_yards" gorm:"column:pass_yards"`
-	Completions        int64 `json:"completions" gorm:"column:completions"`
-	CompletionAttempts int64 `json:"completion_attempts" gorm:"column:completion_attempts"`
-	RushYards          int64 `json:"rush_yards" gorm:"column:rush_yards"`
-	RushAttempts       int64 `json:"rush_attempts" gorm:"column:rush_attempts"`
-	FirstDowns         int64 `json:"first_downs" gorm:"column:first_downs"`
-	ThirdDowns         int64 `json:"third_downs" gorm:"column:third_downs"`
-	ThirdDownsConv     int64 `json:"third_downs_conv" gorm:"column:third_downs_conv"`
-	FourthDowns        int64 `json:"fourth_downs" gorm:"column:fourth_downs"`
-	FourthDownsConv    int64 `json:"fourth_downs_conv" gorm:"column:fourth_downs_conv"`
-	Fumbles            int64 `json:"fumbles" gorm:"column:fumbles"`
-	Interceptions      int64 `json:"interceptions" gorm:"column:interceptions"`
-	Possession         int64 `json:"possession" gorm:"column:possession"`
-	Penalties          int64 `json:"penalties" gorm:"column:penalties"`
-	PenaltyYards       int64 `json:"penalty_yards" gorm:"column:penalty_yards"`
+	GameID int64 `json:"game_id" gorm:"column:game_id;primaryKey;not null"`
+	TeamID int64 `json:"team_id" gorm:"column:team_id;primaryKey;not null"`
+	Score  int64 `json:"score" gorm:"column:score"`
+	Drives int64 `json:"drives" gorm:"column:drives"`
+	// OffensiveDrivesV1 is the v1 validated offensive-drive count (football
+	// only; NULL = unknown). Stored as a plain integer on both engines
+	// (PostgreSQL `integer`, SQLite `integer`), mapped to Go *int64. No
+	// default: an absent chart must not masquerade as zero.
+	OffensiveDrivesV1  *int64 `json:"offensive_drives_v1" gorm:"column:offensive_drives_v1;type:integer"`
+	PassYards          int64  `json:"pass_yards" gorm:"column:pass_yards"`
+	Completions        int64  `json:"completions" gorm:"column:completions"`
+	CompletionAttempts int64  `json:"completion_attempts" gorm:"column:completion_attempts"`
+	RushYards          int64  `json:"rush_yards" gorm:"column:rush_yards"`
+	RushAttempts       int64  `json:"rush_attempts" gorm:"column:rush_attempts"`
+	FirstDowns         int64  `json:"first_downs" gorm:"column:first_downs"`
+	ThirdDowns         int64  `json:"third_downs" gorm:"column:third_downs"`
+	ThirdDownsConv     int64  `json:"third_downs_conv" gorm:"column:third_downs_conv"`
+	FourthDowns        int64  `json:"fourth_downs" gorm:"column:fourth_downs"`
+	FourthDownsConv    int64  `json:"fourth_downs_conv" gorm:"column:fourth_downs_conv"`
+	Fumbles            int64  `json:"fumbles" gorm:"column:fumbles"`
+	Interceptions      int64  `json:"interceptions" gorm:"column:interceptions"`
+	Possession         int64  `json:"possession" gorm:"column:possession"`
+	Penalties          int64  `json:"penalties" gorm:"column:penalties"`
+	PenaltyYards       int64  `json:"penalty_yards" gorm:"column:penalty_yards"`
 }
 
 func (TeamGameStats) TableName() string {

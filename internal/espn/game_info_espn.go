@@ -36,6 +36,9 @@ func (g GameInfoESPN) MarshalJSON() ([]byte, error) {
 type GamePackage struct {
 	Header   Header   `json:"header"`
 	Boxscore Boxscore `json:"boxscore"`
+	// Drives is the optional football drive chart; captured raw so a
+	// malformed chart cannot fail the summary decode (see espn.Drives).
+	Drives Drives `json:"drives"`
 }
 
 type Header struct {

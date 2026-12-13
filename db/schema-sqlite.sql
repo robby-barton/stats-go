@@ -144,6 +144,10 @@ CREATE TABLE team_game_stats (
     team_id integer NOT NULL,
     score integer DEFAULT 0,
     drives integer DEFAULT 0,
+    -- v1 validated offensive-drive count (issue #120). Nullable with no
+    -- default: NULL means unknown/absent chart, never zero. The legacy
+    -- `drives` heuristic column is retired and never rewritten by upserts.
+    offensive_drives_v1 integer,
     pass_yards integer DEFAULT 0,
     completions integer DEFAULT 0,
     completion_attempts integer DEFAULT 0,

@@ -96,6 +96,38 @@ basketball only ranks D1 teams as a single group. The `FBS` column in
 - Both use `SkipDefaultTransaction: true` because all transactions are managed
   explicitly where needed.
 
+## Versioned, Validated Offensive-Drive Counts (`offensive_drives_v1`)
+
+The legacy `team_game_stats.drives` column holds counts from a retired
+Python-era heuristic that counted kickoff returns and shootout tries as
+drives; the Go updater never calculated it, and its older counts do not
+represent the same metric (see issue #120 and docs/espn-api.md). Instead of reusing it,
+ingestion writes a new, additive, nullable column
+`team_game_stats.offensive_drives_v1` alongside it:
+
+- **Nullable integer, no default, NULL = unknown.** A plain integer on both
+  engines (PostgreSQL `integer`, SQLite `integer`), mapped to Go `*int64`.
+  The v1 parser writes a positive pair or no new count; it does not infer a
+  real zero. GORM `AutoMigrate` adds the column additively.
+- **Fail-closed ingestion.** The count is computed from the same site/v2
+  summary the game is already fetched with (no extra network calls), only for
+  final/completed college-football games, and only when the ESPN drive chart
+  passes identity, uniqueness, period-coverage, and box-score-floor checks
+  (full rule and verified fixtures in docs/espn-api.md). Any ambiguity yields
+  a NULL pair, never a guess.
+- **Preserve-on-unknown upsert, atomically.** `team_game_stats` conflicts use
+  an explicit DO UPDATE set (`updater.teamStatsConflictSet`) inside the single
+  INSERT ... ON CONFLICT statement on both engines: ordinary stat columns
+  still update; the legacy `drives` column is never rewritten (an unguarded
+  update would erase historical positives on any reimport);
+  `offensive_drives_v1` takes the incoming value when known and keeps the
+  incumbent when the incoming value is NULL, so a
+  later fetch without a usable chart cannot clobber an earlier verified one.
+- **Deliberately not consumed yet.** No ranking or model reads the new column
+  — numerator conventions must be agreed on before any points-per-drive
+  feature turns on, and a separate backfill (guarded, NULL-filling only) is
+  the documented follow-up for history.
+
 ## ESPN API as Data Source
 
 ESPN provides unofficial JSON endpoints that return game schedules, box scores,

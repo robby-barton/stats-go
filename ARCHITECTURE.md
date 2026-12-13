@@ -131,7 +131,11 @@ unexported so all wiring goes through the constructor.
 Responsible for: fetching games, updating the DB, and computing rankings.
 Used by `cmd/updater` in both scheduled and on-demand modes.
 Each sport gets its own `Updater` instance with a sport-specific ESPN client.
-The sport is derived from the ESPN client's `SportInfo()` method.
+The sport is derived from the ESPN client's `SportInfo()` method. For football,
+`game` also derives optional offensive-drive counts from the same ESPN game
+summary. The updater writes them to `team_game_stats.offensive_drives_v1`
+without clearing a known value when a later chart is unavailable. See
+[the ESPN API notes](docs/espn-api.md) for the count and coverage checks.
 
 ### FBS Early-Season Prior (opt-in, default off)
 
