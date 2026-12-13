@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -63,7 +64,7 @@ func rootCommand(db *gorm.DB) *cobra.Command {
 func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 	var year, week int64
 	var top int
-	var fcs, rating bool
+	var fcs, rating, fbsMargin bool
 
 	var use, short string
 	switch sport {
@@ -83,14 +84,17 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if fbsMargin && fcs {
+				return errors.New("--fbs-margin-rating rates the exact FBS field and cannot be combined with --fcs")
+			}
 
-			in, err := load.Input(load.Options{
-				DB:    db,
-				Sport: sp,
-				Year:  year,
-				Week:  week,
-				Fcs:   fcs,
-			})
+			opts := load.Options{DB: db, Sport: sp, Year: year, Week: week, Fcs: fcs}
+			var in ranking.Input
+			if fbsMargin {
+				in, err = loadMarginInput(opts)
+			} else {
+				in, err = load.Input(opts)
+			}
 			if err != nil {
 				return err
 			}
@@ -127,6 +131,11 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 	cmd.Flags().BoolVarP(&rating, "rating", "r", false, "print rating")
 	if hasFCS {
 		cmd.Flags().BoolVarP(&fcs, "fcs", "f", false, "rank FCS")
+		// The margin-strength preview is football-only like the FCS switch:
+		// its rated field is the exact FBS set, so it cannot coexist with
+		// --fcs and does not exist for the basketball commands.
+		cmd.Flags().BoolVar(&fbsMargin, "fbs-margin-rating", false,
+			"substitute FBS margin-strength points for the composite's 40% strength slot")
 	}
 
 	return cmd

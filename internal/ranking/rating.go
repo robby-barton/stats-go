@@ -161,6 +161,73 @@ type gameSpreadSRS struct {
 	opponent int64
 }
 
+// strength substitutes the composite's strength slot when the caller
+// supplied precomputed strength points (the ranker's opt-in FBS
+// margin-strength preview): every ranked team's raw points are validated,
+// min-max normalized over the ranked field with the same degenerate-range
+// guard as the SRS and SOS components (an all-equal field stays at zero,
+// never NaN), and given competition ranks with the same tie convention
+// (1, 1, 3, ...). The ranked field must be exactly the rated field: a team
+// without points fails closed instead of silently falling back to the
+// incumbent SRS.
+func (r *Ranker) strength(teamList TeamList) error {
+	if r.in.Strength == nil {
+		return nil
+	}
+
+	var ids []int64
+	for id, team := range teamList {
+		points, ok := r.in.Strength[id]
+		if !ok {
+			return fmt.Errorf("ranking: strength points missing for team %d (%s)", id, team.Name)
+		}
+		if math.IsNaN(points) || math.IsInf(points, 0) {
+			return fmt.Errorf("ranking: non-finite strength points for team %d (%s)", id, team.Name)
+		}
+		team.Strength = points
+		ids = append(ids, id)
+	}
+	if len(r.in.Strength) != len(teamList) {
+		return fmt.Errorf("ranking: strength points contain teams outside the ranking field (%d ratings for %d teams)",
+			len(r.in.Strength), len(teamList))
+	}
+	if len(ids) == 0 {
+		return nil // nothing to rank
+	}
+
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := teamList[ids[i]].Strength, teamList[ids[j]].Strength
+		if a == b {
+			return ids[i] < ids[j]
+		}
+		return a > b
+	})
+
+	maxPts := teamList[ids[0]].Strength
+	minPts := teamList[ids[len(ids)-1]].Strength
+	// NaN seed: see the note in srs about first-team rank assignment.
+	prev := math.NaN()
+	var prevRank int64
+	for rank, id := range ids {
+		team := teamList[id]
+
+		if team.Strength == prev {
+			team.StrengthRank = prevRank
+		} else {
+			team.StrengthRank = int64(rank + 1)
+			prev = team.Strength
+			prevRank = team.StrengthRank
+		}
+		// Guard against a degenerate range: when all strength points are
+		// equal (maxPts == minPts) the normalization would be 0/0 = NaN.
+		if maxPts > minPts {
+			team.StrengthNorm = (team.Strength - minPts) / (maxPts - minPts)
+		}
+	}
+
+	return nil
+}
+
 func (r *Ranker) srs(teamList TeamList) error {
 	cfg := sportConfig(r.in.Sport)
 

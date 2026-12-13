@@ -184,6 +184,18 @@ convention, so this tool's results are unchanged. Nothing reads the shadow
 table to compute any ranking. See [the live snapshot document](fbs-margin-rating-live.md)
 for the write contract, activation, and limitations.
 
+Also wired, strictly opt-in and default off: `ranker ncaaf
+--fbs-margin-rating` recomputes this rating on demand from stored game data
+(never from the snapshot tables) through the same shared window helper and
+substitutes it, min-max normalized over the exact FBS field, for the
+composite's 40% strength slot as a pure preview. The incumbent SRS is not
+even computed on that path; record (45%) and SOS (15%) keep their
+production weights, the flag is invalid with `--fcs`, and nothing is
+persisted. Explicit weeks keep the strict `< cutoff` convention; latest and
+final windows use the inclusive live convention. See
+[the live snapshot document](fbs-margin-rating-live.md) and the README's
+ranker section for the exact window gates.
+
 ## Historical event time vs known-data limit
 
 Everything here is an event-time reconstruction: a game is usable when its

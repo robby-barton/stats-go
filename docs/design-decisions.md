@@ -27,6 +27,44 @@ FinalRaw = (Record * RecordWeight) + (SRS_normalized * SRSWeight) + (SOS_normali
 All component scores are min-max normalized to [0,1] before weighting. Weights
 were tuned independently per sport via exhaustive grid search.
 
+## Opt-In FBS Margin-Strength Preview (`ncaaf --fbs-margin-rating`)
+
+The ranker has a strictly opt-in, football-only flag that substitutes the
+deployed version-2 FBS margin-strength rating for the composite's 40%
+strength slot as a pure preview:
+
+```
+FinalRaw = (Record * 0.45) + (MarginStrength_normalized * 0.40) + (SOS_normalized * 0.15)
+```
+
+- **Substitution, not blending.** The margin points replace the SRS
+  *operand* of the 0.40 slot; the weights themselves are untouched, so a
+  flags-off run is byte-for-byte the incumbent and the record (45%) and SOS
+  (15%) contributions are identical under the flag. The rating is computed
+  on demand from stored game data (never from the
+  `fbs_margin_rating_snapshots` tables) inside one read-only database
+  snapshot, shared verbatim with the live shadow snapshot's solve so the
+  two paths cannot drift, and nothing is ever persisted.
+- **Same normalization conventions.** The raw points are min-max normalized
+  over the exact FBS field like every other component, with the same
+  degenerate guard (an all-equal field normalizes to zero, never NaN) and
+  the same competition-rank tie convention (ties share the smaller rank).
+  Missing or non-finite points for any ranked team fail closed instead of
+  silently falling back to the incumbent SRS.
+- **Cutoff conventions per window kind.** Explicit regular weeks use the
+  derived Tuesday-midnight cutoff with the strict comparison (the
+  comparison/backfill convention, matching `cmd/ncaaf-rating-compare`);
+  latest and final windows use the latest stored kickoff inclusively (the
+  live convention). Unresolved, wrong-season, missing-explicit-week,
+  preseason, and future-kickoff windows are refused rather than previewed
+  against unrelated data.
+- **Why the incumbent SRS is not computed on this path.** With the strength
+  slot substituted wholesale, the incumbent SRS operand is unused; the
+  composite table shows the strength rank in a column honestly labeled
+  `STR`, and `--rating` prints the standalone margin-strength points table
+  (raw points with units, never mislabeled SRS). Flags-off output is
+  unchanged.
+
 ### Sport-Specific Constants
 
 The same algorithm is used for both football and basketball, but with different

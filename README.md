@@ -52,6 +52,7 @@ make ranker OPTS="ncaaf"                # current football season, all teams
 make ranker OPTS="ncaaf -t 25"          # top 25 football
 make ranker OPTS="ncaaf -y 2024 -w 12"  # specific year and week
 make ranker OPTS="ncaaf -f"             # rank FCS instead of FBS
+make ranker OPTS="ncaaf --fbs-margin-rating" # preview: substitute margin strength for the 40% SRS slot
 make ranker OPTS="ncaam"                # current basketball season, D1
 make ranker OPTS="ncaam -t 25"          # top 25 basketball
 make ranker OPTS="ncaaw"                # current women's basketball season, D1
@@ -64,6 +65,7 @@ make ranker OPTS="ncaaw"                # current women's basketball season, D1
 | | `-f` | bool | false | Rank FCS instead of FBS |
 | | `-t` | int | all | Print only the top N teams |
 | | `-r` | bool | false | Print SRS ratings instead of full ranking |
+| | `--fbs-margin-rating` | bool | false | Substitute FBS margin-strength points for the composite's 40% strength slot (pure preview; see below) |
 | `ncaam` | `-y` | int | most recent | Year to rank |
 | | `-w` | int | most recent | Week of the season |
 | | `-t` | int | all | Print only the top N teams |
@@ -72,6 +74,27 @@ make ranker OPTS="ncaaw"                # current women's basketball season, D1
 | | `-w` | int | most recent | Week of the season |
 | | `-t` | int | all | Print only the top N teams |
 | | `-r` | bool | false | Print SRS ratings instead of full ranking |
+| | `--fbs-margin-rating` | bool | false | Substitute FBS margin-strength points for the composite's 40% strength slot (pure preview; see below) |
+
+With `ncaaf --fbs-margin-rating` the ranker recomputes the deployed
+version-2 FBS margin-strength rating on demand (`fbs-margin-week-rating/2`:
+1935 warm-up, 1900 kickoff floor, 131072 donor-row bound) from stored game
+data — never from the snapshot tables — inside one read-only database
+snapshot, and substitutes it, min-max normalized over the exact FBS field,
+for the composite's 40% strength slot. Record (45%) and SOS (15%) keep their
+production weights and values, and competition ranks (ties sharing the
+smaller rank) are unchanged. The flag is football-only and invalid with
+`--fcs`; seasons at or before the 1935 warm-up are refused. Explicit weeks
+use the derived Tuesday-midnight cutoff with the strict comparison (the
+same convention as `cmd/ncaaf-rating-compare`); latest/final windows use
+the latest stored kickoff inclusively (the live convention). Unresolved,
+wrong-season, missing-explicit-week, preseason, and future-kickoff windows
+are refused rather than previewed against unrelated data — nothing is
+saved and the scheduled behavior is untouched. `--rating` with the flag
+prints the standalone margin-strength points table (raw points, not SRS);
+without it the composite table's strength column shows the strength rank
+instead of an uncomputed SRS rank. See
+[the margin-rating document](docs/ncaaf-margin-rating.md) for the model.
 
 The `ncaaw` command ranks the same single D-I division with the same
 basketball parameters as `ncaam` (25-game SRS quota, one season of lookback,

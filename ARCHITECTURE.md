@@ -81,7 +81,7 @@ Dependencies flow **downward only**. Packages must not import from peers at the
 same level or from `cmd/`.
 
 ```
-cmd/ranker   → config, database, ranking, ranking/load, sport
+cmd/ranker   → config, database, ranking, ranking/load, sport, marginrating, marginrating/load
 cmd/updater  → config, database, logger, updater, espn
 cmd/migrate  → database
 cmd/ncaaf-replay → config, database, ncaafreplay, ranking/load
@@ -234,9 +234,21 @@ solve uses the shared donor loader
 (`internal/marginrating/load`) and an explicit inclusive
 latest-kickoff-cutoff path (`ComputeWithPriorThrough`); regular and
 completed phase-1 postseason windows are supported and everything else
-fails closed/skips. Nothing reads the table to compute any ranking, and
-stats-web is untouched. See docs/fbs-margin-rating-live.md for the contract,
-deployment/rollback, and limitations.
+fails closed/skips. The solve itself lives in the shared window helper
+`marginrating/load.ComputeWindow`, which the ranker's opt-in preview runs
+verbatim so the two paths cannot drift. Nothing reads the table to compute
+any ranking, and stats-web is untouched. See docs/fbs-margin-rating-live.md
+for the contract, deployment/rollback, and limitations.
+
+The ranker CLI has a separate, strictly opt-in preview flag,
+`ncaaf --fbs-margin-rating`: it recomputes the same version-2 rating on
+demand from stored game data (never the snapshot tables) in one read-only
+transaction and substitutes it, min-max normalized over the exact FBS
+field, for the composite's 40% strength slot in the printed ranking only —
+pure preview, nothing saved. It is football-only, invalid with `--fcs`,
+uses the strict explicit-week / inclusive latest-window cutoff conventions,
+and refuses unresolved, wrong-season, preseason, or future-kickoff windows
+fail-closed.
 
 The historical windows are filled by the separate one-shot
 `updater ncaaf margin-rating-backfill` command (dry run by default,

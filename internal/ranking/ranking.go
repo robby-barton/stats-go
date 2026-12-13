@@ -44,6 +44,20 @@ type Input struct {
 	// supplies a database-backed implementation; it is nil when the caller
 	// has no store to query (tests).
 	Backfill BackfillFunc
+
+	// Strength optionally substitutes the composite's 40% strength slot
+	// (the ranker's opt-in FBS margin-strength preview): raw strength
+	// points per ranked team ID, min-max normalized by the pipeline over
+	// the ranked field exactly like the incumbent SRS, with the same
+	// degenerate-range and tie conventions. When set, the incumbent SRS is
+	// not computed at all and only this slot changes — record and SOS keep
+	// their production weights and values. Every ranked team must have
+	// points (fail closed, never fall back silently).
+	Strength map[int64]float64
+
+	// StrengthSource labels the model that produced Strength (a versioned
+	// model name) for the printed tables. Ignored when Strength is nil.
+	StrengthSource string
 }
 
 // BackfillFunc returns up to limit games from seasons before beforeSeason
@@ -139,11 +153,17 @@ type Team struct {
 	SRS        float64
 	SRSNorm    float64
 	SRSRank    int64
-	SOS        float64
-	SOSNorm    float64
-	SOSRank    int64
-	FinalRaw   float64
-	FinalRank  int64
+	// Strength, StrengthNorm, and StrengthRank mirror the SRS fields for
+	// the opt-in strength substitution; they stay zero unless Input.Strength
+	// is set (in which case the SRS fields are not populated).
+	Strength     float64
+	StrengthNorm float64
+	StrengthRank int64
+	SOS          float64
+	SOSNorm      float64
+	SOSRank      int64
+	FinalRaw     float64
+	FinalRank    int64
 }
 
 type Record struct {
@@ -171,8 +191,15 @@ func (r *Ranker) CalculateRanking() (TeamList, error) {
 	teamList := r.setup()
 	r.record(teamList)
 
-	if err := r.srs(teamList); err != nil {
+	if err := r.strength(teamList); err != nil {
 		return nil, err
+	}
+	// With the strength substitution the SRS operand of the composite is
+	// replaced wholesale, so the incumbent SRS is not computed at all.
+	if r.in.Strength == nil {
+		if err := r.srs(teamList); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := r.sos(teamList); err != nil {
@@ -187,8 +214,14 @@ func (r *Ranker) CalculateRanking() (TeamList, error) {
 func (r *Ranker) finalRanking(teamList TeamList) {
 	cfg := sportConfig(r.in.Sport)
 	for _, team := range teamList {
+		// The opt-in strength substitution replaces only this slot's
+		// operand; record and SOS keep their production weights and values.
+		strengthNorm := team.SRSNorm
+		if r.in.Strength != nil {
+			strengthNorm = team.StrengthNorm
+		}
 		team.FinalRaw = (team.Record.Record * cfg.RecordWeight) +
-			(team.SRSNorm * cfg.SRSWeight) +
+			(strengthNorm * cfg.SRSWeight) +
 			(team.SOSNorm * cfg.SOSWeight)
 	}
 
