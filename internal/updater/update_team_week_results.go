@@ -210,8 +210,17 @@ func (u *Updater) rankingForWeek(year int64, week int64, run *priorRun) ([]datab
 			if !latest {
 				clock = fbsIn.StartTime
 			}
-			if prior := u.priorForWindow(fbsIn, fbsWindow, clock, latest, run); prior != nil {
-				u.applyPriorWindow(fbsRanking, fbsIn, fbsWindow, prior, clock, latest)
+			if run.priorEnabled {
+				if prior := u.priorForWindow(fbsIn, fbsWindow, clock, latest, run); prior != nil {
+					u.applyPriorWindow(fbsRanking, fbsIn, fbsWindow, prior, clock, latest)
+				}
+			}
+			// Live margin rating: capture the exact in-memory window,
+			// field, and published key the incumbent FBS ranking just used,
+			// inside the same read path. The capture cannot fail the run; the
+			// snapshot is persisted only after the baseline publication.
+			if run.margin != nil {
+				captureMarginWindow(run.margin, fbsIn, fbsWindow, fbsRanking, clock, latest)
 			}
 		}
 
@@ -261,12 +270,62 @@ func (u *Updater) UpdateRecentRankingsWithPrior() error {
 	return publicationTransaction(u.db, func(tx *gorm.DB) error {
 		run := newPriorRun(nowFunc(), false)
 		run.tx = tx
-		weekRankings, err := u.rankingForWeek(0, 0, run)
+		return u.publishRecentRankings(run)
+	})
+}
+
+// publishRecentRankings computes and upserts the latest ranking snapshot on
+// the run's handle: the publication-serialized transaction when one is open
+// (run.tx, the opted-in prior path), otherwise the updater's handle with the
+// historical insertRankingsToDB transaction semantics (the plain baseline
+// path).
+func (u *Updater) publishRecentRankings(run *priorRun) error {
+	weekRankings, err := u.rankingForWeek(0, 0, run)
+	if err != nil {
+		return err
+	}
+	if run.tx != nil {
+		return upsertTeamWeekResults(run.tx, weekRankings)
+	}
+	return u.insertRankingsToDB(weekRankings)
+}
+
+// UpdateRecentRankingsWithMargin is the scheduled football entry point. It
+// publishes the normal latest ranking, with or without the early-season
+// prior, then persists an FBS margin rating for that same window.
+//
+// The FBS field and cutoff are captured inside the ranking pass, so the
+// calculation never re-resolves the binding to the published key. The donor
+// reads, candidate solve, and shadow write run only after baseline publication
+// succeeds: a failed read or write is logged and cannot roll back rankings. Nothing
+// reads fbs_margin_week_ratings to compute any published ranking.
+func (u *Updater) UpdateRecentRankingsWithMargin(priorEnabled bool) error {
+	if u.espn.SportInfo() != espn.CollegeFootball {
+		return errors.New("fbs margin rating: football updater required")
+	}
+	run := newPriorRun(nowFunc(), false)
+	run.priorEnabled = priorEnabled
+	run.margin = &marginCapture{}
+	if priorEnabled {
+		// The opted-in prior keeps its own publication-serialized read/calc/
+		// write transaction exactly as without the margin feature. The margin
+		// capture just retains in-memory identifiers until after this commits.
+		err := publicationTransaction(u.db, func(tx *gorm.DB) error {
+			run.tx = tx
+			return u.publishRecentRankings(run)
+		})
 		if err != nil {
 			return err
 		}
-		return upsertTeamWeekResults(tx, weekRankings)
-	})
+	} else {
+		// Prior off: the baseline publication keeps its exact historical
+		// semantics — a plain transaction, no publication lock.
+		if err := u.publishRecentRankings(run); err != nil {
+			return err
+		}
+	}
+	u.publishMarginSnapshot(run.margin)
+	return nil
 }
 
 // applyPriorWindow is the one shared application path for the opt-in FBS

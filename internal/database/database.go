@@ -60,6 +60,7 @@ func MigrateSchema(db *gorm.DB) error {
 		&TeamSeason{},
 		&TeamWeekResult{},
 		&FBSSeasonPrior{},
+		&FBSMarginWeekRating{},
 		&Game{},
 		&TeamGameStats{},
 		&PassingStats{},

@@ -6,7 +6,7 @@
 // MigrateSchema — the same entry points docker-compose runs — on a fresh
 // fixture database, then checks catalog and behavior:
 //
-//   - exactly the 15 expected tables, no more
+//   - exactly the 16 expected tables, no more
 //   - the core composite primary keys, including their `sport` scope
 //     (team_names, team_seasons) and `postseason` scope (team_week_results)
 //   - games.game_id is globally unique (ESPN reuses event IDs across sports;
@@ -63,6 +63,7 @@ func TestIntegration_SchemaContractOnPostgres(t *testing.T) {
 		assertTableSet(t, db)
 		assertSeasonPriorKey(t, db)
 		assertFinalRawType(t, db, "double precision", "fresh migrate")
+		assertMarginRatingColumnTypes(t, db)
 	})
 
 	t.Run("key behavior", func(t *testing.T) {
@@ -127,6 +128,7 @@ func assertTableSet(t *testing.T, db *gorm.DB) {
 	// produce exactly these tables and no others.
 	expectedTables := []string{
 		"team_names", "team_seasons", "team_week_results", "fbs_season_priors",
+		"fbs_margin_week_ratings",
 		"games", "team_game_stats", "passing_stats", "rushing_stats",
 		"receiving_stats", "return_stats", "kick_stats", "punt_stats",
 		"interception_stats", "fumble_stats", "defensive_stats",
@@ -159,7 +161,9 @@ func assertTableSet(t *testing.T, db *gorm.DB) {
 		"team_seasons":      {"team_id", "year", "sport"},
 		"team_week_results": {"team_id", "year", "week", "postseason", "sport"},
 		"fbs_season_priors": {"season"},
-		"games":             {"game_id"},
+		// The shadow snapshot shares the published ranking window key.
+		"fbs_margin_week_ratings": {"sport", "team_id", "year", "week", "postseason"},
+		"games":                   {"game_id"},
 	} {
 		got := primaryKeyColumns(t, db, table)
 		if len(got) != len(want) {
@@ -211,6 +215,37 @@ func assertSeasonPriorKey(t *testing.T, db *gorm.DB) {
 	if column.ColumnDefault != nil {
 		t.Errorf("fbs_season_priors.season default = %q, want none (no sequence)",
 			*column.ColumnDefault)
+	}
+}
+
+// assertMarginRatingColumnTypes verifies the shadow snapshot table's
+// documented storage contract, including non-null values and double-precision
+// points (never numeric, which stats-web would read as a string).
+func assertMarginRatingColumnTypes(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for column, want := range map[string]string{
+		"sport":           "text",
+		"team_id":         "bigint",
+		"year":            "bigint",
+		"week":            "bigint",
+		"postseason":      "bigint",
+		"rating_rank":     "bigint",
+		"rating_points":   "double precision",
+		"through_kickoff": "timestamp with time zone",
+		"model_version":   "text",
+	} {
+		if got := columnType(t, db, "fbs_margin_week_ratings", column); got != want {
+			t.Errorf("fbs_margin_week_ratings.%s type = %q, want %q", column, got, want)
+		}
+		var nullable string
+		if err := db.Raw(`SELECT is_nullable FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'fbs_margin_week_ratings'
+			AND column_name = ?`, column).Scan(&nullable).Error; err != nil {
+			t.Fatalf("read %s nullability: %v", column, err)
+		}
+		if nullable != "NO" {
+			t.Errorf("fbs_margin_week_ratings.%s is_nullable = %q, want NO", column, nullable)
+		}
 	}
 }
 

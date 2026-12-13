@@ -103,6 +103,7 @@ check_results() {
     updater:TestIntegration_FreezeOnPostgres \
     updater:TestIntegration_RebuildPublicationOnPostgres \
     updater:TestIntegration_GameConflictGuardOnPostgres \
+    updater:TestIntegration_MarginRatingSnapshotOnPostgres \
     updater:TestIntegration_NCAAWBackfillOnPostgres \
     ncaafreplay:TestReadOnlyReplayAgainstDisposablePostgreSQL; do
     package="github.com/robby-barton/stats-go/internal/${required%%:*}"

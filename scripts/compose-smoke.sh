@@ -63,7 +63,8 @@ compose 30 exec -T db psql -X -U smoke -d smoke -v ON_ERROR_STOP=1 -q -c '
   SELECT 1 FROM public.team_names LIMIT 0;
   SELECT 1 FROM public.games LIMIT 0;
   SELECT 1 FROM public.team_week_results LIMIT 0;
-  SELECT 1 FROM public.fbs_season_priors LIMIT 0;' >/dev/null
+  SELECT 1 FROM public.fbs_season_priors LIMIT 0;
+  SELECT 1 FROM public.fbs_margin_week_ratings LIMIT 0;' >/dev/null
 
 compose 120 up -d --no-build updater
 updater=$(compose 30 ps -q updater)

@@ -183,23 +183,25 @@ type sportSchedule struct {
 // keys several women's-only behaviors off it.
 const ncaawScheduleName = "ncaaw"
 
+// footballScheduleName selects the football worker, including its live FBS
+// margin-rating calculation.
+const footballScheduleName = "ncaaf"
+
 // rankingRunner runs one scheduled ranking update and reports whether to
 // trigger a deploy. Football and men's basketball deploy on any successful
 // update; women's basketball deploys only after publishing a snapshot.
 type rankingRunner func() (published bool, err error)
 
-// defaultRankingRunner returns the production ranking runner for the
-// schedule: the women's latest-snapshot publication, the opt-in football
-// prior blend, or the baseline recent rankings — the exact switch the
-// worker has always performed.
+// defaultRankingRunner selects women's latest-snapshot publication, scheduled
+// football rankings plus the FBS margin rating, or baseline men's basketball.
 func (ss sportSchedule) defaultRankingRunner(u *updater.Updater, fbsPriorEnabled bool) rankingRunner {
 	womens := ss.Name == ncaawScheduleName
 	return func() (bool, error) {
 		switch {
 		case womens:
 			return u.UpdateScheduledNCAAWRankings()
-		case fbsPriorEnabled:
-			err := u.UpdateRecentRankingsWithPrior()
+		case ss.Name == footballScheduleName:
+			err := u.UpdateRecentRankingsWithMargin(fbsPriorEnabled)
 			return err == nil, err
 		default:
 			err := u.UpdateRecentRankings()
@@ -451,7 +453,7 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 	sports := []scheduledSport{
 		{
 			schedule: sportSchedule{
-				Name:          "ncaaf",
+				Name:          footballScheduleName,
 				GamesCron:     "*/5 * * 1,8-12 *",
 				TeamInfoCron:  "0 5 * 1,8-12 0",
 				NewSeasonCron: "0 6 10 8 *",
@@ -563,7 +565,7 @@ func scheduleCommand(
 	}
 	// The sole opt-in FBS early-season prior flag. Default off: with the
 	// flag unset no prior job is registered, no stored prior row is ever
-	// read or written, and every ranking path stays at the exact baseline.
+	// read or written, and the published ranking does not use the blend.
 	cmd.Flags().BoolVar(&fbsPriorEnabled, "fbs-early-season-prior", false,
 		"automatically freeze and blend a stored FBS preseason prior into scheduled football rankings (default off)")
 	// The opt-in women's polling flag. Default off: with the flag unset (and

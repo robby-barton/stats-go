@@ -25,7 +25,7 @@ repo.
               └────────────┬────────────┘
                            │
               ┌────────────▼────────────┐
-              │   internal/database     │  GORM models (14 tables)
+              │   internal/database     │  GORM models (16 tables)
               │  (Postgres or SQLite)   │  Sport column on shared tables
               └────────────┬────────────┘
                            │
@@ -68,7 +68,9 @@ schedules; women's basketball joins it only behind the opt-in
 `schedule --ncaaw-polling` flag (default off, `NCAAW_POLLING` env): Eastern-
 pinned games/team-info/season-init crons over the Nov–Apr season, a bounded
 daily season-init retry across the November 1–14 opener window, and ranking
-updates through the same shared ranking worker and deploy coalescer.
+updates through the same shared ranking worker and deploy coalescer. The
+football worker also stores live FBS margin-rating snapshots after each
+successful ranking publication.
 Its `backfill` command audits daily ESPN finals and D-I metadata for every
 imported year, then atomically replaces the explicitly scoped women's ranking
 seasons. Rank rows for other sports and lookback-only years are untouched.
@@ -83,9 +85,12 @@ cmd/ranker   → config, database, ranking, ranking/load, sport
 cmd/updater  → config, database, logger, updater, espn
 cmd/migrate  → database
 cmd/ncaaf-replay → config, database, ncaafreplay, ranking/load
+cmd/ncaaf-rating-compare → config, database, marginrating, marginrating/load, ncaafreplay, ranking, ranking/load, sport
 
 ncaafreplay  → database, ranking, ranking/load, sport
-updater      → database, espn, game, ranking, ranking/load, sport, team, updater/fbsprior
+marginrating → (leaf: gonum only; no internal dependencies)
+marginrating/load → database, marginrating, sport
+updater      → database, espn, game, ranking, ranking/load, sport, team, updater/fbsprior, marginrating, marginrating/load
 game         → espn
 team         → espn
 ranking      → sport (no database or espn imports)
@@ -115,6 +120,20 @@ inputs. Both read paths share ranking predicates, but the replay loads its
 own data and snapshots older history separately. Capture runs in a verified
 read-only PostgreSQL transaction; the replay is evaluated after rollback.
 See [the replay guide](docs/ncaaf-readonly-replay.md) for scope and fixtures.
+
+### FBS Margin-Strength Rating Comparison (research only)
+
+`cmd/ncaaf-rating-compare` is a developer research tool, not an updater or
+ranking dependency. Over explicitly listed replay-manifest windows it
+computes a deterministic FBS margin-strength rating
+(`internal/marginrating`, pure math, recursive previous-season end-rating
+priors from the documented 2004 warm-up) and compares it with the incumbent
+unblended raw SRS/SRS rank from the production ranker over the same resolved
+window. Reads run inside the same verified read-only, always-rollback
+transaction as the replay tool; there are no writes, schema changes, or
+matchup outputs, and the comparison is not forecast validation.
+See [the margin-rating doc](docs/ncaaf-margin-rating.md) for the model,
+input semantics, and caveats.
 
 ### Updater Struct
 
@@ -192,6 +211,28 @@ a freeze job nor reads or writes stored prior rows. The blend only substitutes
 docs/fbs-early-season-prior.md for the policy and one-time
 enable/disable.
 
+### Live FBS Margin-Rating Snapshot
+
+After each successful latest ranking refresh, the scheduled football worker
+also computes and writes an FBS margin-strength snapshot. There is no flag.
+`rankingForWeek` captures the published window, cutoff, and FBS field, so
+the shadow work does not need to resolve the window again. Calculation and
+storage happen after baseline publication commits; a shadow failure logs a
+warning and leaves any previous snapshot and the published rankings
+unchanged. The write replaces exactly one window key
+(`fbs_margin_week_ratings`, one row per `sport,team_id,year,week,postseason`
+like `team_week_results`, with `rating_points` double precision,
+`rating_rank`, `through_kickoff` timestamptz, and a stable
+`model_version`) atomically, refuses stale overwrites through an earlier
+cutoff, and keeps every other window's rows — including older snapshots —
+untouched. The live solve uses the shared donor loader
+(`internal/marginrating/load`) and an explicit inclusive
+latest-kickoff-cutoff path (`ComputeWithPriorThrough`); regular and
+completed phase-1 postseason windows are supported and everything else
+fails closed/skips. Nothing reads the table to compute any ranking, and
+stats-web is untouched. See docs/fbs-margin-rating-live.md for the contract,
+deployment/rollback, and limitations.
+
 ### Ranker Struct
 
 ```go
@@ -266,7 +307,7 @@ docs/tech-debt.md for the migration history.
 
 ## Database
 
-14 GORM models covering teams, games, and player statistics. Supports both
+16 GORM models covering teams, games, and player statistics. Supports both
 PostgreSQL (production) and SQLite (local development). Connection is determined
 by whether `DBParams` is nil (nil → SQLite).
 

@@ -117,7 +117,7 @@ make updater OPTS="ncaaw ranking"                 # compute the latest women's r
 
 | Subcommand | Command | Flags | Description |
 |------------|---------|-------|-------------|
-| `schedule` | | `--fbs-early-season-prior`, `--ncaaw-polling` | Run as scheduled service (football and men's basketball). The prior flag is opt-in (default off) and only affects scheduled football rankings — see [the early-season prior document](docs/fbs-early-season-prior.md). `--ncaaw-polling` is opt-in (default off, `NCAAW_POLLING` env) and adds the women's basketball jobs — see [the launch plan](docs/ncaaw-launch-plan.md) |
+| `schedule` | | `--fbs-early-season-prior`, `--ncaaw-polling` | Run as scheduled service (football and men's basketball). Successful football ranking refreshes also store [FBS margin ratings](docs/fbs-margin-rating-live.md). `--fbs-early-season-prior` optionally blends a [preseason prior](docs/fbs-early-season-prior.md) into published football rankings. `--ncaaw-polling` optionally adds the women's basketball jobs (`NCAAW_POLLING` env) — see [the launch plan](docs/ncaaw-launch-plan.md) |
 | `ncaaf` / `ncaam` / `ncaaw` | `games` | `--all`, `--single <id>`, `--year <y>` | Update games (current week by default) |
 | | `ranking` | `--all`, `--fbs-early-season-prior` | Update rankings (current season by default; the prior flag requires `--all` and is football-only) |
 | | `teams` | | Update team info from ESPN |
@@ -179,6 +179,20 @@ See [docs/fbs-early-season-prior.md](docs/fbs-early-season-prior.md) for the
 automatic freeze policy, the stored-artifact contract, baseline fallback,
 and how to disable it. Without the flag no prior job is registered, the
 stored table is never read or written, and nothing changes.
+
+### Live FBS margin-rating snapshots
+
+On each successful scheduled football ranking refresh, the updater also
+calculates the [FBS margin-strength rating](docs/ncaaf-margin-rating.md)
+and stores it in `fbs_margin_week_ratings`. No flag or environment setting
+is needed. The snapshot matches the published window, cutoff, and FBS
+field. Its calculation and write happen after the normal rankings are
+published, so a failure only logs a warning and keeps any previous
+snapshot. Published SRS, composite rankings, and stats-web are unchanged.
+
+This runs whether or not `--fbs-early-season-prior` is enabled. See
+[the live snapshot documentation](docs/fbs-margin-rating-live.md) for the
+schema, an SRS comparison query, and deployment notes.
 
 ## Development
 

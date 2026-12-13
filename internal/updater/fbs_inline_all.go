@@ -43,6 +43,14 @@ type priorRun struct {
 	// transaction. The inline rebuild never sets it: its reads happen
 	// before the publication transaction opens.
 	tx *gorm.DB
+	// priorEnabled gates the opt-in stored-prior blend. newPriorRun sets it
+	// true; only the margin-only scheduled run (early-season prior off)
+	// turns it off so no stored prior row is ever read on that path.
+	priorEnabled bool
+	// margin, when set, captures the resolved latest FBS window for the
+	// live margin-rating snapshot. Only the scheduled latest run
+	// sets it; the inline rebuild never does.
+	margin *marginCapture
 }
 
 type earliestKickoff struct {
@@ -62,6 +70,7 @@ func newPriorRun(now time.Time, reconstruct bool) *priorRun {
 		priors:        make(map[int64]*fbsprior.Prior),
 		failed:        make(map[int64]bool),
 		earliest:      make(map[int64]earliestKickoff),
+		priorEnabled:  true,
 	}
 }
 
