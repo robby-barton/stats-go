@@ -85,3 +85,39 @@ func TestNCAAWBackfillCommand_GenericWiringUnchanged(t *testing.T) {
 		}
 	}
 }
+
+// TestMarginRatingBackfillCommand_Wiring verifies the historical FBS
+// margin-rating backfill is football-only, dry run by default (--apply unset),
+// carries the optional bounded year-range flags, and never appears on the
+// other sports' commands.
+func TestMarginRatingBackfillCommand_Wiring(t *testing.T) {
+	ncaaf, err := sportCommand(zap.NewNop().Sugar(), testDB(t), espn.CollegeFootball)
+	if err != nil {
+		t.Fatalf("sportCommand(ncaaf): %v", err)
+	}
+	backfill := findSubcommand(t, ncaaf, "margin-rating-backfill")
+	apply := backfill.Flags().Lookup("apply")
+	if apply == nil {
+		t.Fatal("margin-rating-backfill is missing the --apply flag")
+	}
+	if apply.DefValue != "false" {
+		t.Fatalf("--apply default = %s, want false (dry run by default)", apply.DefValue)
+	}
+	for _, flag := range []string{"from", "to"} {
+		if backfill.Flags().Lookup(flag) == nil {
+			t.Errorf("margin-rating-backfill is missing the --%s flag", flag)
+		}
+	}
+
+	for _, sp := range []espn.Sport{espn.CollegeBasketball, espn.CollegeWomensBasketball} {
+		cmd, err := sportCommand(zap.NewNop().Sugar(), testDB(t), sp)
+		if err != nil {
+			t.Fatalf("sportCommand(%s): %v", sp, err)
+		}
+		for _, sub := range cmd.Commands() {
+			if sub.Name() == "margin-rating-backfill" {
+				t.Errorf("%s must not expose margin-rating-backfill", sp)
+			}
+		}
+	}
+}

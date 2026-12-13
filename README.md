@@ -106,6 +106,8 @@ make updater OPTS="ncaaf ranking"                 # update current football rank
 make updater OPTS="ncaaf ranking --all"           # update all football rankings
 make updater OPTS="ncaaf teams"                   # update football team info
 make updater OPTS="ncaaf season"                  # update football season info
+make updater OPTS="ncaaf margin-rating-backfill"  # dry-run the historical FBS margin-rating backfill
+make updater OPTS="ncaaf margin-rating-backfill --apply"  # write it
 make updater OPTS="ncaam games --all"             # update all basketball games
 make updater OPTS="ncaam ranking"                 # update basketball rankings
 make updater OPTS="ncaam backfill --from 2021 --to 2025"  # backfill a year range
@@ -123,6 +125,7 @@ make updater OPTS="ncaaw ranking"                 # compute the latest women's r
 | | `teams` | | Update team info from ESPN |
 | | `season` | | Update season info |
 | | `backfill` | `--from`, `--to` | Backfill seasons, games, and rankings for a year range |
+| `ncaaf` | `margin-rating-backfill` | `--apply` (default off), `--from`, `--to` (optional) | Historical [FBS margin-rating](docs/fbs-margin-rating-backfill.md) shadow snapshot backfill: dry run by default, fill-only, never the live-owned latest window |
 | `ncaaw` | `backfill` | `--publish-from` (optional) | Earliest verified year to publish (defaults to `--to`) |
 
 ### Verified women's basketball backfill
@@ -184,15 +187,27 @@ stored table is never read or written, and nothing changes.
 
 On each successful scheduled football ranking refresh, the updater also
 calculates the [FBS margin-strength rating](docs/ncaaf-margin-rating.md)
-and stores it in `fbs_margin_week_ratings`. No flag or environment setting
-is needed. The snapshot matches the published window, cutoff, and FBS
+and stores it in `fbs_margin_rating_snapshots` as the
+`fbs-margin-week-rating/2` series. No flag or environment setting is
+needed. The snapshot matches the published window, cutoff, and FBS
 field. Its calculation and write happen after the normal rankings are
 published, so a failure only logs a warning and keeps any previous
 snapshot. Published SRS, composite rankings, and stats-web are unchanged.
+The retired version-1 table `fbs_margin_week_ratings` is preserved
+untouched.
 
 This runs whether or not `--fbs-early-season-prior` is enabled. See
 [the live snapshot documentation](docs/fbs-margin-rating-live.md) for the
 schema, an SRS comparison query, and deployment notes.
+
+Historical windows (back to the first published season, 1936, via the 1935
+warm-up) can be filled with the separate one-shot
+`updater ncaaf margin-rating-backfill` (dry run by default, `--apply` to
+write, optional `--from`/`--to` season bounds for a canary). It is strictly
+fill-only and version-filtered, never touches the scheduler-owned latest
+window or any stored snapshot, and writes only
+`fbs_margin_rating_snapshots` — see
+[the backfill documentation](docs/fbs-margin-rating-backfill.md).
 
 ## Development
 

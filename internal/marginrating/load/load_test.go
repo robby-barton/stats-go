@@ -226,3 +226,67 @@ func TestLoadPriorInputBudgetSharedWithWindow(t *testing.T) {
 		t.Fatalf("empty window within the remaining budget = %d rows, err %v, want 0/nil", len(got), err)
 	}
 }
+
+// TestLoadScopedDonorFloorVersionDifference pins the scoped loaders' floor
+// behavior: the version-1 wrappers keep the exact pre-2000 exclusion, the
+// scoped loaders accept real historical kickoffs from the pinned 1900 floor
+// on, and a zero floor is refused (it would admit sentinel start times).
+func TestLoadScopedDonorFloorVersionDifference(t *testing.T) {
+	db := setupHistoryDB(t)
+	seasons := []database.TeamSeason{
+		{TeamID: 1, Year: 1935, FBS: 1, Sport: "ncaaf"},
+		{TeamID: 2, Year: 1935, FBS: 1, Sport: "ncaaf"},
+		{TeamID: 1, Year: 1936, FBS: 1, Sport: "ncaaf"},
+		{TeamID: 2, Year: 1936, FBS: 1, Sport: "ncaaf"},
+	}
+	if err := db.Create(&seasons).Error; err != nil {
+		t.Fatalf("seed team_seasons: %v", err)
+	}
+	midnight := time.Date(1935, time.October, 5, 0, 0, 0, 0, time.UTC)
+	games := []database.Game{
+		// A real pre-2000 kickoff (exactly midnight): usable under the
+		// version-2 floor, excluded under the version-1 floor.
+		donorRow(40, 1935, midnight, 1, 14, 2, 6),
+		// A zero/sentinel start time: rejected under every floor.
+		{GameID: 41, Season: 1936, HomeID: 2, HomeScore: 10, AwayID: 1, AwayScore: 3,
+			Sport: "ncaaf"},
+	}
+	if err := db.Create(&games).Error; err != nil {
+		t.Fatalf("seed games: %v", err)
+	}
+
+	// Version-1 wrappers: exact pre-2000 exclusion, both games invisible.
+	priorV1, err := PriorInput(db, 1935, 1936, 100)
+	if err != nil {
+		t.Fatalf("PriorInput: %v", err)
+	}
+	if len(priorV1.History.Games[1935]) != 0 {
+		t.Fatalf("version-1 prior input returned %d pre-2000 rows, want 0",
+			len(priorV1.History.Games[1935]))
+	}
+
+	// Version-2 scope: the 1935 donor enters, the sentinel stays out.
+	priorV2, err := PriorInputScoped(db, 1935, 1936, 100, HistoricKickoffFloor)
+	if err != nil {
+		t.Fatalf("PriorInputScoped: %v", err)
+	}
+	if len(priorV2.History.Games[1935]) != 1 ||
+		priorV2.History.Games[1935][0].HomeID != 1 || priorV2.History.Games[1935][0].AwayID != 2 {
+		t.Fatalf("version-2 prior input games = %v, want the 1935 midnight game",
+			priorV2.History.Games[1935])
+	}
+
+	cutoff := time.Date(1936, time.October, 7, 5, 0, 0, 0, time.UTC)
+	window, err := WindowGamesScoped(db, 1936, cutoff, 100, HistoricKickoffFloor)
+	if err != nil || len(window) != 0 {
+		t.Fatalf("window games = %d rows, err %v, want 0 (sentinel excluded)", len(window), err)
+	}
+	if _, err := WindowGamesThroughScoped(db, 1936, cutoff, 100, time.Time{}); err == nil ||
+		!strings.Contains(err.Error(), "floor") {
+		t.Fatalf("zero floor must be refused, got %v", err)
+	}
+	if _, err := PriorInputScoped(db, 1935, 1936, 100, time.Time{}); err == nil ||
+		!strings.Contains(err.Error(), "floor") {
+		t.Fatalf("zero floor must be refused, got %v", err)
+	}
+}

@@ -78,6 +78,51 @@ func TestRunRejectsWindowsAtOrBeforeWarmUp(t *testing.T) {
 	}
 }
 
+func TestRunProfileSelectorExtendsWarmUp(t *testing.T) {
+	// Explicit environment only: clear any inherited PG_* settings so the
+	// post-warm-up failure is deterministic.
+	for _, variable := range []string{"PG_HOST", "PG_PORT", "PG_USER", "PG_PASSWORD", "PG_DBNAME", "PG_SSLMODE"} {
+		t.Setenv(variable, "")
+		if err := os.Unsetenv(variable); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Unsetenv("API_ENV"); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "manifest.json")
+	if err := os.WriteFile(manifest, []byte(`{"schema": "ncaaf-replay-manifest/1",
+		"windows": [{"year": 1936, "week": 1}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The default profile stays version 1: a first-published-season window
+	// is at or before the 2004 warm-up and is refused before any I/O.
+	err := run([]string{"--manifest", manifest}, os.Stdout, os.Stderr)
+	if err == nil || !strings.Contains(err.Error(), "warm-up season") {
+		t.Fatalf("default v1 must refuse a 1936 window: %v", err)
+	}
+
+	// The explicit v2 profile extends the warm-up to 1935, so the same
+	// manifest passes the warm-up gate (and then fails on the missing
+	// database configuration, not on the window).
+	err = run([]string{"--manifest", manifest, "--profile", "v2"}, os.Stdout, os.Stderr)
+	if err == nil || strings.Contains(err.Error(), "warm-up season") {
+		t.Fatalf("v2 profile must accept a 1936 window (got: %v)", err)
+	}
+	if !strings.Contains(err.Error(), "PostgreSQL is not configured") {
+		t.Fatalf("v2 profile without PG_* must fail on configuration only: %v", err)
+	}
+
+	// An unknown profile is refused.
+	err = run([]string{"--manifest", manifest, "--profile", "v9"}, os.Stdout, os.Stderr)
+	if err == nil || !strings.Contains(err.Error(), "--profile") {
+		t.Fatalf("unknown profile must be refused: %v", err)
+	}
+}
+
 func TestAssertWindowEnforcesExactResolution(t *testing.T) {
 	t.Parallel()
 	cutoff := time.Date(2024, time.November, 5, 5, 0, 0, 0, time.UTC)

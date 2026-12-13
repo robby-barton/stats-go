@@ -25,13 +25,14 @@ func TestScheduleCommand_MarginDoesNotRequireAFlag(t *testing.T) {
 
 // seedMarginRoutingWorld builds the minimal football world a margin snapshot
 // needs: two FBS teams for 2025, the warm-up membership spine the recursive
-// prior chain requires (every season from 2004 needs non-empty FBS
-// membership), and one 2024 donor game so the chain is non-degenerate.
+// prior chain requires (every season from the 1935 version-2 warm-up needs
+// non-empty FBS membership), and one 2024 donor game so the chain is
+// non-degenerate.
 func seedMarginRoutingWorld(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	seedFlowSeason(t, db, 2025, sport.Football)
 	var seasons []database.TeamSeason
-	for year := marginrating.WarmUpSeason; year <= 2024; year++ {
+	for year := marginrating.WarmUpSeasonV2; year <= 2024; year++ {
 		seasons = append(seasons, database.TeamSeason{TeamID: 21, Year: year, FBS: 1, Sport: sport.Football})
 	}
 	seasons = append(seasons, database.TeamSeason{TeamID: 22, Year: 2024, FBS: 1, Sport: sport.Football})
@@ -74,7 +75,7 @@ func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 		if len(rows) != 2 {
 			t.Fatalf("published %d ranking rows, want 2", len(rows))
 		}
-		var shadow []database.FBSMarginWeekRating
+		var shadow []database.FBSMarginRatingSnapshot
 		if err := db.Find(&shadow).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +114,7 @@ func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 		if deploy, err := ss.defaultRankingRunner(u, false)(); err != nil || !deploy {
 			t.Fatalf("basketball runner must stay baseline; got deploy=%v, err=%v", deploy, err)
 		}
-		var shadow []database.FBSMarginWeekRating
+		var shadow []database.FBSMarginRatingSnapshot
 		if err := db.Find(&shadow).Error; err != nil {
 			t.Fatal(err)
 		}

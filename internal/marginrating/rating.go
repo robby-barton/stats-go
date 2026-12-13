@@ -28,10 +28,19 @@ import (
 // Model constants. They pin the pilot math and must not change silently:
 // the rating is only comparable across runs computed with the same values.
 const (
-	// WarmUpSeason is the documented warm-up start of the prior recursion.
-	// The warm-up season's end rating is computed with zero priors; every
-	// later season recursively carries the previous season's end rating.
+	// WarmUpSeason is the documented warm-up start of the version-1 prior
+	// recursion. The warm-up season's end rating is computed with zero
+	// priors; every later season recursively carries the previous season's
+	// end rating.
 	WarmUpSeason int64 = 2004
+
+	// WarmUpSeasonV2 is the warm-up start of the version-2 prior recursion
+	// (the first SRS donor season): season 1935's end rating is computed
+	// with zero priors, 1936 is the first published season the chain can
+	// anchor, and every later season recursively carries the previous
+	// season's end rating. The math is identical; only the historical scope
+	// of the chain differs from WarmUpSeason.
+	WarmUpSeasonV2 int64 = 1935
 
 	// HomeFieldPoints is the fixed allowance subtracted from the clipped
 	// observed margin of every non-neutral-site game. Neutral-site games

@@ -21,12 +21,27 @@ import (
 	"github.com/robby-barton/stats-go/internal/sport"
 )
 
-// modernFloor excludes rows with zero or pre-2000 start times ("modern
-// times" guard): such rows carry unusable kickoff instants even when their
-// season label looks plausible.
-//
-//nolint:gochecknoglobals // immutable, computed once; matches the loader's pinned-boundary convention
-var modernFloor = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+// Donor kickoff floors. They are pinned instants, immutable by convention
+// (matched by the loader's pinned-boundary convention elsewhere), so results
+// of a given version never drift.
+var (
+	// ModernKickoffFloor excludes rows with zero or pre-2000 start times (the
+	// "modern times" guard): such rows carry unusable kickoff instants even
+	// when their season label looks plausible. It is the version-1 donor
+	// scope and stays pinned so version-1 results never change.
+	//
+	//nolint:gochecknoglobals // immutable, pinned boundary; matches the loader's pinned-boundary convention
+	ModernKickoffFloor = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	// HistoricKickoffFloor is the version-2 donor scope: real historical
+	// kickoffs from 1900 onward (very often exactly midnight) are usable
+	// donor rows, while a zero/sentinel start time and any pre-1900 instant
+	// are still rejected. The version-2 warm-up season is 1935, so this
+	// floor accepts every dated game the extended chain can consume.
+	//
+	//nolint:gochecknoglobals // immutable, pinned boundary; matches the loader's pinned-boundary convention
+	HistoricKickoffFloor = time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC)
+)
 
 // PriorInput is the cold donor data of one target year, loaded once per run
 // and reused by every window of that year. Membership covers every season in
@@ -66,7 +81,23 @@ type Input struct {
 // remaining budget (maxGameRows minus the consumed rows) is what each
 // window's same-season query may use, preserving the original total
 // per-window bound exactly.
+// PriorInput is the version-1 wrapper around PriorInputScoped: the donor
+// scope keeps the exact pinned modern-times floor (kickoffs strictly after
+// 2000-01-01 UTC), so version-1 results are unchanged bit for bit.
 func PriorInput(tx *gorm.DB, warmUp, year int64, maxGameRows int) (Input, error) {
+	return PriorInputScoped(tx, warmUp, year, maxGameRows, ModernKickoffFloor)
+}
+
+// PriorInputScoped behaves exactly like PriorInput except the donor rows are
+// bounded by the caller's kickoff floor instead of the version-1
+// modern-times floor. The version-2 series passes the pinned 1900 floor so
+// dated games from the 1935 warm-up onward donate; a zero floor is refused
+// (it would admit zero/sentinel start times). Everything else — membership,
+// sport/phase/score predicates, ordering, fail-closed bound — is identical.
+func PriorInputScoped(tx *gorm.DB, warmUp, year int64, maxGameRows int, kickoffFloor time.Time) (Input, error) {
+	if kickoffFloor.IsZero() {
+		return Input{}, fmt.Errorf("donor history: kickoff floor must not be zero")
+	}
 	if warmUp > year {
 		return Input{}, fmt.Errorf("donor history: warm-up season %d is after window year %d",
 			warmUp, year)
@@ -99,7 +130,8 @@ func PriorInput(tx *gorm.DB, warmUp, year int64, maxGameRows int) (Input, error)
 		input.History.Membership[row.Year][row.TeamID] = true
 	}
 
-	games, err := donorGames(tx, warmUp, year-1, marginrating.PriorCutoff(year-1), maxGameRows, false)
+	games, err := donorGames(tx, warmUp, year-1, marginrating.PriorCutoff(year-1), maxGameRows, false,
+		kickoffFloor)
 	if err != nil {
 		return Input{}, err
 	}
@@ -117,7 +149,15 @@ func PriorInput(tx *gorm.DB, warmUp, year int64, maxGameRows int) (Input, error)
 // rows); exceeding it fails closed, so the combined prior-plus-window read
 // of any single window stays within the original total per-window bound.
 func WindowGames(tx *gorm.DB, year int64, cutoff time.Time, budget int) ([]marginrating.Game, error) {
-	return donorGames(tx, year, year, cutoff, budget, false)
+	return donorGames(tx, year, year, cutoff, budget, false, ModernKickoffFloor)
+}
+
+// WindowGamesScoped behaves exactly like WindowGames except the donor rows
+// are bounded by the caller's kickoff floor (see PriorInputScoped).
+func WindowGamesScoped(tx *gorm.DB, year int64, cutoff time.Time, budget int,
+	kickoffFloor time.Time,
+) ([]marginrating.Game, error) {
+	return donorGames(tx, year, year, cutoff, budget, false, kickoffFloor)
 }
 
 // WindowGamesThrough behaves exactly like WindowGames except the cutoff is
@@ -133,7 +173,15 @@ func WindowGames(tx *gorm.DB, year int64, cutoff time.Time, budget int) ([]margi
 // unchanged for every historical cutoff, and the solve's recency clock is
 // the same cutoff either way (a boundary game's age is zero).
 func WindowGamesThrough(tx *gorm.DB, year int64, cutoff time.Time, budget int) ([]marginrating.Game, error) {
-	return donorGames(tx, year, year, cutoff, budget, true)
+	return donorGames(tx, year, year, cutoff, budget, true, ModernKickoffFloor)
+}
+
+// WindowGamesThroughScoped behaves exactly like WindowGamesThrough except the
+// donor rows are bounded by the caller's kickoff floor (see PriorInputScoped).
+func WindowGamesThroughScoped(tx *gorm.DB, year int64, cutoff time.Time, budget int,
+	kickoffFloor time.Time,
+) ([]marginrating.Game, error) {
+	return donorGames(tx, year, year, cutoff, budget, true, kickoffFloor)
 }
 
 // donorGames loads donor rows for seasons [firstYear, lastYear] through the
@@ -141,7 +189,11 @@ func WindowGamesThrough(tx *gorm.DB, year int64, cutoff time.Time, budget int) (
 // latest-kickoff cohort; every historical path passes false and keeps the
 // strict pilot convention.
 func donorGames(tx *gorm.DB, firstYear, lastYear int64, cutoff time.Time, budget int, through bool,
+	kickoffFloor time.Time,
 ) ([]marginrating.Game, error) {
+	if kickoffFloor.IsZero() {
+		return nil, fmt.Errorf("donor history: kickoff floor must not be zero")
+	}
 	if budget < 0 {
 		return nil, fmt.Errorf("donor history: negative donor row budget")
 	}
@@ -162,7 +214,7 @@ func donorGames(tx *gorm.DB, firstYear, lastYear int64, cutoff time.Time, budget
 		Where("games.postseason in (?)", []int64{0, 1}).
 		Where("games.season between ? and ?", firstYear, lastYear).
 		Where("games.start_time "+comparison+" ?", cutoff).
-		Where("games.start_time > ?", modernFloor).
+		Where("games.start_time > ?", kickoffFloor).
 		Where("games.home_id <> games.away_id").
 		Where("games.home_score >= 0 and games.away_score >= 0").
 		Where("games.home_score <> games.away_score").
