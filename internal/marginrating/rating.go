@@ -140,46 +140,19 @@ func PriorCutoff(season int64) time.Time {
 	return time.Date(int(season)+1, time.January, 31, 8, 0, 0, 0, boundaryLoc)
 }
 
-// Compute rates field (the target-season FBS field) at cutoff, recursively
-// rebuilding the previous-season end ratings it uses as priors: the end rating
-// of each season s in [warmUp, fieldSeason-1] is recomputed at PriorCutoff(s)
-// over that season's own FBS field, carrying the prior chain from warmUp
-// (computed with zero priors). fieldSeason must be at least warmUp.
+// Compute rates field (the target-season FBS field) at cutoff in one shot:
+// it prepares the recursive previous-season prior chain (Prepare) and then
+// solves the window against it (ComputeWithPrior). It is the convenience API
+// for a single computation; callers that rate several cutoffs of the same
+// season should Prepare once and call ComputeWithPrior per window, which
+// yields identical results because this path is exactly that composition.
+// fieldSeason must be at least warmUp.
 func Compute(field []FieldTeam, fieldSeason int64, cutoff time.Time, warmUp int64, history History) (*Rating, error) {
-	if fieldSeason < warmUp {
-		return nil, fmt.Errorf("marginrating: field season %d precedes warm-up season %d", fieldSeason, warmUp)
-	}
-	if cutoff.IsZero() {
-		return nil, errors.New("marginrating: cutoff must be a nonzero instant")
-	}
-	if fieldSeason > warmUp && cutoff.Before(PriorCutoff(fieldSeason-1)) {
-		return nil, errors.New("marginrating: cutoff precedes the previous-season prior")
-	}
-
-	priors := map[int64]float64{}
-	for season := warmUp; season < fieldSeason; season++ {
-		priorField, err := fbsField(history, season)
-		if err != nil {
-			return nil, err
-		}
-		rating, err := computeOne(priorField, season, PriorCutoff(season), history, priors)
-		if err != nil {
-			return nil, fmt.Errorf("marginrating: season %d end prior: %w", season, err)
-		}
-		priors = rating.Ratings
-	}
-
-	ids := make([]int64, 0, len(field))
-	for _, team := range field {
-		ids = append(ids, team.ID)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	rating, err := computeOne(ids, fieldSeason, cutoff, history, priors)
+	prior, err := Prepare(fieldSeason, warmUp, history)
 	if err != nil {
-		return nil, fmt.Errorf("marginrating: season %d rating at %s: %w",
-			fieldSeason, cutoff.UTC().Format(time.RFC3339), err)
+		return nil, err
 	}
-	return rating, nil
+	return ComputeWithPrior(prior, field, cutoff, history)
 }
 
 // fbsField returns the sorted FBS team IDs of one season.

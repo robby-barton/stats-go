@@ -2,13 +2,14 @@
 // deterministic FBS margin-strength rating with the incumbent raw SRS over
 // explicitly listed manifest windows. It resolves each window with the
 // production loader (rejecting any fallback), computes the unblended default
-// ranking for the incumbent side, and rebuilds the candidate's recursive
-// previous-season prior chain from the documented warm-up season. Every read
-// runs inside a verified read-only repeatable-read PostgreSQL transaction
-// that always rolls back; it never contacts ESPN, never writes, never changes
-// schema, and emits JSON to stdout with data errors on stderr. It makes no
-// matchup predictions: the comparison is a ranking diagnostic, not a forecast
-// validation.
+// ranking for the incumbent side, and prepares the candidate's recursive
+// previous-season prior chain from the documented warm-up season once per
+// season, reusing that exact prepared prior for every window of the same
+// season. Every read runs inside a verified read-only repeatable-read
+// PostgreSQL transaction that always rolls back; it never contacts ESPN,
+// never writes, never changes schema, and emits JSON to stdout with data
+// errors on stderr. It makes no matchup predictions: the comparison is a
+// ranking diagnostic, not a forecast validation.
 package main
 
 import (
@@ -112,9 +113,27 @@ func run(args []string, stdout, stderr io.Writer) error {
 		Windows:      []WindowReport{},
 		Limitations:  limitations(),
 	}
+	// One verified read-only repeatable-read transaction spans every window,
+	// so all reads (including the cold prior preparation) see one snapshot.
+	// The cold prior chain is prepared at most once per season, on the first
+	// manifest window of that year, and the exact same prepared prior is
+	// reused by every later window of the same season. The cache is a plain
+	// per-run map inside the transaction: it is never persisted, never
+	// carried across runs, and cannot go stale after a data correction — a
+	// fresh run starts cold.
 	err = ncaafreplay.WithReadOnlyProof(ctx, params, &report.Transaction, func(tx *gorm.DB) error {
+		states := map[int64]*yearState{}
 		for _, spec := range manifest.Windows {
-			windowReport, err := compareWindow(tx, spec, opts)
+			state, ok := states[spec.Year]
+			if !ok {
+				prepared, err := prepareYearState(tx, spec.Year, opts)
+				if err != nil {
+					return fmt.Errorf("window %d/%d: %w", spec.Year, spec.Week, err)
+				}
+				states[spec.Year] = prepared
+				state = prepared
+			}
+			windowReport, err := compareWindow(tx, spec, state, opts)
 			if err != nil {
 				return err
 			}
@@ -134,9 +153,38 @@ func run(args []string, stdout, stderr io.Writer) error {
 	return err
 }
 
+// yearState is one season's shared cold state: the exact prepared prior
+// every window of the season solves against, that season's FBS membership,
+// and the donor row budget the prior input consumed from the shared
+// per-window bound.
+type yearState struct {
+	prior      *marginrating.PreparedPrior
+	membership map[int64]bool
+	priorRows  int
+}
+
+// prepareYearState loads the cold donor input of one target year and builds
+// its prepared prior. It runs at most once per season per run, inside the
+// same verified transaction as the window solves, so every later window of
+// the season reuses this exact prior instead of rebuilding it.
+func prepareYearState(tx *gorm.DB, year int64, opts options) (*yearState, error) {
+	input, err := loadPriorInput(tx, opts.warmUp, year, opts.maxGameRows)
+	if err != nil {
+		return nil, err
+	}
+	prior, err := marginrating.Prepare(year, opts.warmUp, input.history)
+	if err != nil {
+		return nil, fmt.Errorf("prepared prior: %w", err)
+	}
+	return &yearState{prior: prior, membership: input.history.Membership[year], priorRows: input.gameRows}, nil
+}
+
 // compareWindow resolves one manifest window against the production loader,
-// computes both sides, and assembles the comparison.
-func compareWindow(tx *gorm.DB, spec ncaafreplay.WindowSpec, opts options) (WindowReport, error) {
+// computes both sides, and assembles the comparison. The candidate solve
+// uses the year's shared prepared prior and only narrow same-season inputs:
+// the season's FBS membership and the season's donor rows before the window
+// cutoff. It never reads or writes the shared prior.
+func compareWindow(tx *gorm.DB, spec ncaafreplay.WindowSpec, state *yearState, opts options) (WindowReport, error) {
 	year, week := spec.Year, spec.Week
 	in, window, err := load.InputWindow(load.Options{DB: tx, Sport: sport.Football, Year: year, Week: week})
 	if err != nil {
@@ -164,11 +212,17 @@ func compareWindow(tx *gorm.DB, spec ncaafreplay.WindowSpec, opts options) (Wind
 		field = append(field, marginrating.FieldTeam{ID: id})
 	}
 
-	history, err := loadHistory(tx, opts.warmUp, year, window.StartTime, opts.maxGameRows)
+	games, err := loadWindowGames(tx, year, window.StartTime, opts.maxGameRows-state.priorRows)
 	if err != nil {
 		return WindowReport{}, fmt.Errorf("window %d/%d: %w", year, week, err)
 	}
-	candidate, err := marginrating.Compute(field, year, window.StartTime, opts.warmUp, history)
+	// Narrow same-season history: only the window's own season enters the
+	// solve; earlier seasons arrive exclusively through the prepared prior.
+	history := marginrating.History{
+		Membership: marginrating.Membership{year: state.membership},
+		Games:      map[int64][]marginrating.Game{year: games},
+	}
+	candidate, err := marginrating.ComputeWithPrior(state.prior, field, window.StartTime, history)
 	if err != nil {
 		return WindowReport{}, fmt.Errorf("window %d/%d: candidate: %w", year, week, err)
 	}

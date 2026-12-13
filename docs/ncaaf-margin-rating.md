@@ -83,6 +83,74 @@ with an unbounded per-team backfill. The two models deliberately use prior
 history differently, and any comparison must be read with that difference in
 mind.
 
+## Prepared prior and per-window reuse
+
+The cold part of a candidate computation — the recursive previous-season
+end-rating chain from the warm-up — is separable from the per-window solve:
+
+- `marginrating.Prepare(fieldSeason, warmUp, history)` rebuilds the chain
+  once and returns an opaque, immutable `PreparedPrior` stamped by the
+  target season. It depends on no window cutoff whatsoever: every prior
+  solve runs at its own fixed historical event time (`PriorCutoff`).
+- `marginrating.ComputeWithPrior(prior, field, cutoff, history)` solves one
+  window against a prepared prior with narrow same-season inputs only (the
+  season's FBS membership and that season's donor rows before the window
+  cutoff). Any number of windows of the stamped season can share the exact
+  same prepared prior, in any cutoff order; the prior is never mutated.
+- `marginrating.Compute(...)` remains the one-shot convenience API and is
+  exactly `Prepare` followed by `ComputeWithPrior`, so prepared and one-shot
+  results are bit-identical (asserted by tests, not by convention).
+
+In the comparison CLI the chain is prepared at most once per season, on the
+first manifest window of that year, inside the same verified read-only,
+always-rollback transaction as the window solves — one snapshot for every
+read. The reuse cache is a plain per-run map: it is never persisted, never
+shared across runs, and cannot go stale after a data correction (a fresh
+run starts cold and re-reads everything). Because the prior input's row
+bound is the fixed historical event time (`PriorCutoff(year-1)`) rather
+than any window cutoff, an early first manifest window of a year cannot
+restrict the prior or any later window's eligible games.
+
+### Cost profile and timing
+
+Synthetic benchmarks at realistic scale (136-team field, ~700 donor games
+per season, 2004 warm-up → 2024 target, i.e. a 20-season chain; AMD Ryzen
+7 7700, December 2026 draft):
+
+| Work | Approx. cost |
+| --- | ---: |
+| Cold chain preparation (once per season per run) | ~18 ms, ~8 MB allocs |
+| One window solve against a prepared prior | ~0.7 ms, ~0.4 MB allocs |
+| One-shot convenience path (prepare + solve) | ~19 ms |
+| Four windows of one season, one prepared prior | ~21 ms (vs ~75 ms one-shot ×4) |
+
+For the rating math alone, the cold preparation dominates; each additional
+window adds roughly a millisecond. This excludes database reads and the SRS
+comparison. Reproduce with:
+
+```sh
+go test ./internal/marginrating -run '^$' \
+  -bench 'BenchmarkPrepareColdChain|BenchmarkComputeTargetSeason|BenchmarkFourWindows' \
+  -benchmem
+```
+
+(Benchmark names may evolve; run with `-bench .` to time everything.)
+
+### What is and is not wired
+
+Wired now: the comparison CLI (`cmd/ncaaf-rating-compare`) prepares the
+chain once per season per run inside its verified transaction and reuses
+it across that season's manifest windows; window results are unchanged by
+construction (equivalence and out-of-order reuse are covered by tests in
+`internal/marginrating`).
+
+The updater and the published ranking pipeline do not use this calculation
+yet. A future live integration must explicitly handle the latest ranking
+window: the production loader anchors that window at the latest stored
+kickoff, and blindly applying the research tool's strict `< cutoff` would
+omit the very game(s) that triggered the refresh. Historical windows keep
+their strict cutoff. There is no cross-run cache or persistence.
+
 ## Historical event time vs known-data limit
 
 Everything here is an event-time reconstruction: a game is usable when its
@@ -137,7 +205,10 @@ Useful flags:
 
 - `--warm-up-season` (default 2004): prior recursion warm-up; window years
   must be after it.
-- `--max-game-rows` (default 32768): donor row bound per window; exceeding
+- `--max-game-rows` (default 32768): donor row bound per window, shared by
+  the year's cold prior input and that window's same-season rows: the prior
+  input consumes its rows once and every window's same-season query gets
+  the remainder, so prior + window rows never exceed the bound. Exceeding
   it fails closed.
 
 Data errors go to stderr with a non-zero exit; the JSON report goes to
@@ -177,6 +248,7 @@ descriptive differences, not evidence that one ordering is better.
 - The incumbent raw SRS here is the unblended default component; the opt-in
   early-season prior blend is applied only after ranking in the updater and
   is not modeled on either side.
-- Recomputing priors is O(seasons) linear solves per window; a 2004 warm-up
-  over a recent season performs ~20 small solves, which is cheap but not
-  free.
+- The prior chain is O(seasons) small solves, but it is prepared once per
+  season per run and reused by every window of that season (see "Prepared
+  prior and per-window reuse" above); a 2004 warm-up over a recent season
+  is ~20 solves of ~18 ms total, amortized to ~1 ms per window.

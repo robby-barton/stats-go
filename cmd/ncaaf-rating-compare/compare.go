@@ -113,6 +113,11 @@ func limitations() []string {
 			"team_seasons/team_names rows only.",
 		"No writes: every read runs inside a verified read-only repeatable-read " +
 			"PostgreSQL transaction that always rolls back.",
+		"Across manifest windows of the same season the candidate reuses one " +
+			"prepared previous-season prior, built once on that season's first " +
+			"window. The chain is cutoff-independent and rebuilt cold every run " +
+			"inside the same transaction, so reuse persists nothing between runs " +
+			"and cannot leak a later window's games into an earlier one.",
 	}
 }
 
