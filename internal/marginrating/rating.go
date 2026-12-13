@@ -174,7 +174,10 @@ func fbsField(history History, season int64) ([]int64, error) {
 // computeOne solves one rating over a sorted field at a cutoff. priors maps
 // team IDs to previous-season end ratings; teams without an entry shrink to a
 // zero prior.
+// through makes the cutoff inclusive (the live latest-kickoff cohort path);
+// every historical solve passes false and keeps the strict pilot convention.
 func computeOne(field []int64, season int64, cutoff time.Time, history History, priors map[int64]float64,
+	through bool,
 ) (*Rating, error) {
 	if len(field) == 0 {
 		return nil, errors.New("marginrating: empty rating field")
@@ -209,7 +212,7 @@ func computeOne(field []int64, season int64, cutoff time.Time, history History, 
 			return nil, fmt.Errorf("marginrating: game %d/%d from season %d stored under season %d",
 				game.HomeID, game.AwayID, game.Season, season)
 		}
-		if !game.StartTime.Before(cutoff) ||
+		if (!game.StartTime.Before(cutoff) && (!through || !game.StartTime.Equal(cutoff))) ||
 			!history.Membership.FBS(season, game.HomeID) || !history.Membership.FBS(season, game.AwayID) ||
 			!indexHas(index, game.HomeID) || !indexHas(index, game.AwayID) {
 			continue

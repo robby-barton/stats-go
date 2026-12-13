@@ -321,3 +321,49 @@ func TestPreparedPriorMatchesOneShotAcrossLongChain(t *testing.T) {
 		assertRatingsEqual(t, "long chain prepared vs one-shot", reused, oneShot)
 	}
 }
+
+func TestComputeWithPriorThroughIncludesCutoffCohort(t *testing.T) {
+	t.Parallel()
+	ids := []int64{1, 2, 3, 4}
+	const warmUp, target = int64(2021), int64(2024)
+	world := multiSeasonWorld(target, ids)
+	field := fieldOf(ids...)
+
+	// The latest window's cutoff is a stored kickoff shared by plural games:
+	// append two games at exactly that instant.
+	cutoff := time.Date(2024, time.November, 30, 5, 0, 0, 0, time.UTC)
+	withCohort := world
+	withCohort.Games = map[int64][]Game{}
+	for season, games := range world.Games {
+		withCohort.Games[season] = append([]Game(nil), games...)
+	}
+	withCohort.Games[target] = append(withCohort.Games[target],
+		game(target, cutoff, ids[0], 35, ids[2], 21),
+		game(target, cutoff, ids[1], 28, ids[3], 24),
+	)
+	narrowCohort := narrowHistory(target, withCohort)
+	narrowCohort.Games[target] = withCohort.Games[target]
+
+	prepared, err := Prepare(target, warmUp, withCohort)
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	strict, err := ComputeWithPrior(prepared, field, cutoff, narrowCohort)
+	if err != nil {
+		t.Fatalf("strict solve: %v", err)
+	}
+	through, err := ComputeWithPriorThrough(prepared, field, cutoff, narrowCohort)
+	if err != nil {
+		t.Fatalf("through solve: %v", err)
+	}
+	if through.GamesUsed != strict.GamesUsed+2 {
+		t.Fatalf("through solve used %d games, want %d (strict %d + the tied cohort)",
+			through.GamesUsed, strict.GamesUsed+2, strict.GamesUsed)
+	}
+	// The boundary games carry full weight, so they must move the ratings
+	// relative to the strict solve.
+	if strict.Ratings[ids[0]] == through.Ratings[ids[0]] {
+		t.Fatal("cutoff-cohort games did not change the ratings")
+	}
+}

@@ -50,7 +50,8 @@ What it verifies:
   migration.
 - **Valid path** — the database becomes healthy, the one-shot
   `/migrate-schema` container exits zero, representative schema tables
-  (`team_names`, `games`, `team_week_results`, `fbs_season_priors`) are
+  (`team_names`, `games`, `team_week_results`, `fbs_season_priors`,
+  `fbs_margin_week_ratings`) are
   queryable, `updater schedule` starts with `NCAAW_POLLING=true` and logs the
   women's basketball job registration, and a real `SIGTERM` shuts the updater
   down gracefully with exit code zero.

@@ -265,7 +265,7 @@ func TestScheduleFlow_PollPublishesAndTriggersDeploy(t *testing.T) {
 		wg.Wait()
 		d.stop()
 	})
-	scheduledSports(true)[2].schedule.registerJobs(ctx, s, log, u, d, al, &wg, false)
+	scheduledSports(true)[2].schedule.registerJobs(ctx, s, log, u, d, al, &wg, false, false)
 	s.Start()
 	var gamesJob gocron.Job
 	for _, job := range s.Jobs() {
@@ -317,7 +317,7 @@ func realThenProbe(ss sportSchedule, u *updater.Updater, probe chan struct{}) ra
 	pending.Store(true)
 	return func() (bool, error) {
 		if pending.CompareAndSwap(true, false) {
-			return ss.defaultRankingRunner(u, false)()
+			return ss.defaultRankingRunner(u, false, false)()
 		}
 		close(probe)
 		return false, nil
@@ -455,7 +455,7 @@ func TestDefaultRankingRunner_BaselineSuccessDeploys(t *testing.T) {
 				t.Fatal(err)
 			}
 			ss := sportSchedule{Name: string(tc.sp)}
-			if deploy, err := ss.defaultRankingRunner(u, tc.prior)(); err != nil || !deploy {
+			if deploy, err := ss.defaultRankingRunner(u, tc.prior, false)(); err != nil || !deploy {
 				t.Errorf("successful ranking must trigger deploy; got deploy=%v, err=%v", deploy, err)
 			}
 		})

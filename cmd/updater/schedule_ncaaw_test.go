@@ -153,7 +153,7 @@ func TestRegisterNCAAWSchedule(t *testing.T) {
 		d.stop()
 	})
 	ncaaw := scheduledSports(true)[2]
-	ncaaw.schedule.registerJobs(ctx, s, log, u, d, al, &wg, false)
+	ncaaw.schedule.registerJobs(ctx, s, log, u, d, al, &wg, false, false)
 	if len(s.Jobs()) != 3 {
 		t.Fatalf("women's schedule jobs = %d, want 3 (games, team info, season init with retry)", len(s.Jobs()))
 	}

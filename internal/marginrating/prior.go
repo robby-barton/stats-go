@@ -51,7 +51,7 @@ func Prepare(fieldSeason, warmUp int64, history History) (*PreparedPrior, error)
 		if err != nil {
 			return nil, err
 		}
-		rating, err := computeOne(priorField, season, PriorCutoff(season), history, priors)
+		rating, err := computeOne(priorField, season, PriorCutoff(season), history, priors, false)
 		if err != nil {
 			return nil, fmt.Errorf("marginrating: season %d end prior: %w", season, err)
 		}
@@ -70,6 +70,30 @@ func Prepare(fieldSeason, warmUp int64, history History) (*PreparedPrior, error)
 // can share one prepared prior, in any cutoff order: each solve reads only
 // its own cutoff's same-season games, and prior is never mutated.
 func ComputeWithPrior(prior *PreparedPrior, field []FieldTeam, cutoff time.Time, history History) (*Rating, error) {
+	return computeWithPrior(prior, field, cutoff, history, false)
+}
+
+// ComputeWithPriorThrough behaves exactly like ComputeWithPrior except the
+// cutoff is inclusive: donor games kicking off exactly at cutoff enter the
+// solve. The recency clock is the same cutoff either way — a boundary game's
+// age is zero, so it carries full weight — and the previous-season prior
+// chain is untouched (it never depends on the window cutoff).
+//
+// This is the live latest-window path: the production loader anchors the
+// latest ranking window at the latest stored kickoff, and plural games can
+// share that timestamp, so a strictly-before solve would omit the very
+// cohort that triggered the refresh. Every historical path keeps the strict
+// ComputeWithPrior convention, so the comparison CLI's results are
+// unchanged.
+func ComputeWithPriorThrough(
+	prior *PreparedPrior, field []FieldTeam, cutoff time.Time, history History,
+) (*Rating, error) {
+	return computeWithPrior(prior, field, cutoff, history, true)
+}
+
+func computeWithPrior(
+	prior *PreparedPrior, field []FieldTeam, cutoff time.Time, history History, through bool,
+) (*Rating, error) {
 	if prior == nil {
 		return nil, errors.New("marginrating: prepared prior must not be nil")
 	}
@@ -85,7 +109,7 @@ func ComputeWithPrior(prior *PreparedPrior, field []FieldTeam, cutoff time.Time,
 		ids = append(ids, team.ID)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	rating, err := computeOne(ids, prior.season, cutoff, history, prior.priors)
+	rating, err := computeOne(ids, prior.season, cutoff, history, prior.priors, through)
 	if err != nil {
 		return nil, fmt.Errorf("marginrating: season %d rating at %s: %w",
 			prior.season, cutoff.UTC().Format(time.RFC3339), err)

@@ -48,7 +48,7 @@ in the raw strength (same order mathematically) and is not a win probability.
 
 ## Input semantics
 
-Donor SQL contract (loader in `cmd/ncaaf-rating-compare`):
+Donor SQL contract (shared loader in `internal/marginrating/load`):
 
 - `games` rows for sport `ncaaf` with `retry = 0` and `postseason` phase 0
   (regular season) or 1 (postseason); preseason rows (`postseason = -1`) are
@@ -144,12 +144,17 @@ it across that season's manifest windows; window results are unchanged by
 construction (equivalence and out-of-order reuse are covered by tests in
 `internal/marginrating`).
 
-The updater and the published ranking pipeline do not use this calculation
-yet. A future live integration must explicitly handle the latest ranking
-window: the production loader anchors that window at the latest stored
-kickoff, and blindly applying the research tool's strict `< cutoff` would
-omit the very game(s) that triggered the refresh. Historical windows keep
-their strict cutoff. There is no cross-run cache or persistence.
+Also wired, strictly opt-in and default off: the scheduled football updater
+persists a shadow snapshot of this rating per published latest window in
+`fbs_margin_week_ratings` (`schedule --fbs-margin-rating`, default from
+`FBS_MARGIN_RATING`). The live path explicitly handles the latest ranking
+window — the production loader anchors it at the latest stored kickoff, and
+plural games can share that timestamp — via the inclusive
+`ComputeWithPriorThrough` solve over `start_time <= cutoff` donor rows with
+the same recency clock; every historical path keeps the strict `< cutoff`
+convention, so this tool's results are unchanged. Nothing reads the shadow
+table to compute any ranking. See [the live snapshot document](fbs-margin-rating-live.md)
+for the write contract, activation, and limitations.
 
 ## Historical event time vs known-data limit
 

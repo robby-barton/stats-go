@@ -38,6 +38,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&database.TeamName{},
 		&database.TeamWeekResult{},
 		&database.FBSSeasonPrior{},
+		&database.FBSMarginWeekRating{},
 		&database.TeamGameStats{},
 		&database.PassingStats{},
 		&database.RushingStats{},

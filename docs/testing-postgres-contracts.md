@@ -22,7 +22,7 @@ dropped on completion.
 exact entry points docker-compose uses — on a fresh fixture database, then
 verifies catalog and behavior:
 
-- exactly the 15 migrated tables exist (no more, no fewer);
+- exactly the 16 migrated tables exist (no more, no fewer);
 - the composite primary keys keep their `sport` scope
   (`team_names(team_id, sport)`, `team_seasons(team_id, year, sport)`) and
   their `postseason` scope
@@ -32,7 +32,11 @@ verifies catalog and behavior:
 - `fbs_season_priors.season` is a plain, non-serial primary key (no default,
   no identity), so explicit season-ending years are stored verbatim;
 - `team_week_results.final_raw` is `double precision`, with a fractional
-  value surviving a full round-trip.
+  value surviving a full round-trip;
+- `fbs_margin_week_ratings` shares the published window key
+  (`sport, team_id, year, week, postseason`), stores `rating_points` as
+  `double precision`, `through_kickoff` as `timestamp with time zone`, and a
+  non-null `model_version` (see docs/fbs-margin-rating-live.md).
 
 ### numeric → double precision repair rehearsal
 

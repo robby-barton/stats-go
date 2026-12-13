@@ -27,6 +27,7 @@ import (
 	"github.com/robby-barton/stats-go/internal/config"
 	"github.com/robby-barton/stats-go/internal/database"
 	"github.com/robby-barton/stats-go/internal/marginrating"
+	marginload "github.com/robby-barton/stats-go/internal/marginrating/load"
 	"github.com/robby-barton/stats-go/internal/ncaafreplay"
 	"github.com/robby-barton/stats-go/internal/ranking"
 	"github.com/robby-barton/stats-go/internal/ranking/load"
@@ -168,15 +169,15 @@ type yearState struct {
 // same verified transaction as the window solves, so every later window of
 // the season reuses this exact prior instead of rebuilding it.
 func prepareYearState(tx *gorm.DB, year int64, opts options) (*yearState, error) {
-	input, err := loadPriorInput(tx, opts.warmUp, year, opts.maxGameRows)
+	input, err := marginload.PriorInput(tx, opts.warmUp, year, opts.maxGameRows)
 	if err != nil {
 		return nil, err
 	}
-	prior, err := marginrating.Prepare(year, opts.warmUp, input.history)
+	prior, err := marginrating.Prepare(year, opts.warmUp, input.History)
 	if err != nil {
 		return nil, fmt.Errorf("prepared prior: %w", err)
 	}
-	return &yearState{prior: prior, membership: input.history.Membership[year], priorRows: input.gameRows}, nil
+	return &yearState{prior: prior, membership: input.History.Membership[year], priorRows: input.GameRows}, nil
 }
 
 // compareWindow resolves one manifest window against the production loader,
@@ -212,7 +213,7 @@ func compareWindow(tx *gorm.DB, spec ncaafreplay.WindowSpec, state *yearState, o
 		field = append(field, marginrating.FieldTeam{ID: id})
 	}
 
-	games, err := loadWindowGames(tx, year, window.StartTime, opts.maxGameRows-state.priorRows)
+	games, err := marginload.WindowGames(tx, year, window.StartTime, opts.maxGameRows-state.priorRows)
 	if err != nil {
 		return WindowReport{}, fmt.Errorf("window %d/%d: %w", year, week, err)
 	}

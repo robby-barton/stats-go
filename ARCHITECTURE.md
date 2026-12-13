@@ -25,7 +25,7 @@ repo.
               └────────────┬────────────┘
                            │
               ┌────────────▼────────────┐
-              │   internal/database     │  GORM models (14 tables)
+              │   internal/database     │  GORM models (16 tables)
               │  (Postgres or SQLite)   │  Sport column on shared tables
               └────────────┬────────────┘
                            │
@@ -68,7 +68,10 @@ schedules; women's basketball joins it only behind the opt-in
 `schedule --ncaaw-polling` flag (default off, `NCAAW_POLLING` env): Eastern-
 pinned games/team-info/season-init crons over the Nov–Apr season, a bounded
 daily season-init retry across the November 1–14 opener window, and ranking
-updates through the same shared ranking worker and deploy coalescer.
+updates through the same shared ranking worker and deploy coalescer; the
+sole opt-in `--fbs-margin-rating` flag (default off, `FBS_MARGIN_RATING`
+env) layers live FBS margin-rating shadow snapshots onto the football
+worker's successful publications.
 Its `backfill` command audits daily ESPN finals and D-I metadata for every
 imported year, then atomically replaces the explicitly scoped women's ranking
 seasons. Rank rows for other sports and lookback-only years are untouched.
@@ -83,11 +86,12 @@ cmd/ranker   → config, database, ranking, ranking/load, sport
 cmd/updater  → config, database, logger, updater, espn
 cmd/migrate  → database
 cmd/ncaaf-replay → config, database, ncaafreplay, ranking/load
-cmd/ncaaf-rating-compare → config, database, marginrating, ncaafreplay, ranking, ranking/load, sport
+cmd/ncaaf-rating-compare → config, database, marginrating, marginrating/load, ncaafreplay, ranking, ranking/load, sport
 
 ncaafreplay  → database, ranking, ranking/load, sport
 marginrating → (leaf: gonum only; no internal dependencies)
-updater      → database, espn, game, ranking, ranking/load, sport, team, updater/fbsprior
+marginrating/load → database, marginrating, sport
+updater      → database, espn, game, ranking, ranking/load, sport, team, updater/fbsprior, marginrating, marginrating/load
 game         → espn
 team         → espn
 ranking      → sport (no database or espn imports)
@@ -204,6 +208,32 @@ a freeze job nor reads or writes stored prior rows. The blend only substitutes
 docs/fbs-early-season-prior.md for the policy and one-time
 enable/disable.
 
+### Live FBS Margin-Rating Snapshot (opt-in, default off)
+
+With the sole `--fbs-margin-rating` flag (default from the `FBS_MARGIN_RATING`
+Compose variable, same opt-in pattern as `NCAAW_POLLING`), the scheduled
+football ranking worker additionally persists a shadow FBS margin-strength
+rating snapshot per successfully published latest window. The candidate is
+computed from the exact in-memory resolved window, cutoff, and FBS field the
+incumbent baseline ranking just used (captured inside `rankingForWeek`,
+never re-resolved after publication), and is written only after the baseline
+publication committed, in its own publication-serialized transaction — so a
+candidate or shadow-write failure is a logged warning (the previously stored
+snapshot stays, reported old) that never takes down the publication or
+changes its rows. The write replaces exactly one window key
+(`fbs_margin_week_ratings`, one row per `sport,team_id,year,week,postseason`
+like `team_week_results`, with `rating_points` double precision,
+`rating_rank`, `through_kickoff` timestamptz, and a stable
+`model_version`) atomically, refuses stale overwrites through an earlier
+cutoff, and keeps every other window's rows — including older snapshots —
+untouched. The live solve uses the shared donor loader
+(`internal/marginrating/load`) and an explicit inclusive
+latest-kickoff-cutoff path (`ComputeWithPriorThrough`); regular and
+completed phase-1 postseason windows are supported and everything else
+fails closed/skips. Nothing reads the table to compute any ranking, and
+stats-web is untouched. See docs/fbs-margin-rating-live.md for the contract,
+activation/rollback, and limitations.
+
 ### Ranker Struct
 
 ```go
@@ -278,7 +308,7 @@ docs/tech-debt.md for the migration history.
 
 ## Database
 
-14 GORM models covering teams, games, and player statistics. Supports both
+16 GORM models covering teams, games, and player statistics. Supports both
 PostgreSQL (production) and SQLite (local development). Connection is determined
 by whether `DBParams` is nil (nil → SQLite).
 

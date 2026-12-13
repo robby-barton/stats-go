@@ -83,6 +83,39 @@ func (FBSSeasonPrior) TableName() string {
 	return "fbs_season_priors"
 }
 
+// FBSMarginWeekRating is one team's opt-in live FBS margin-strength rating
+// snapshot for one published ranking window. It is a shadow artifact written
+// only by the scheduled football worker behind the opt-in --fbs-margin-rating
+// flag (FBS_MARGIN_RATING env); it is never an input to the ranking pipeline,
+// the SRS/composite numbers, or stats-web, and manual ranking runs and
+// disabled schedules never read or write it.
+//
+// The primary key matches team_week_results' published-window key
+// (sport, team_id, year, week, postseason). Each scheduled run replaces the
+// rows of exactly its own resolved window atomically — stale team IDs from a
+// shrunken field disappear with the replacement — and keeps older snapshots
+// of other windows (and earlier weeks) intact. ThroughKickoff records the
+// exact window cutoff the snapshot was computed through (the latest included
+// kickoff), and ModelVersion pins the rating math that produced the points,
+// so old shadow rows are always identifiable as old.
+type FBSMarginWeekRating struct {
+	Sport        sport.Sport `json:"sport" gorm:"column:sport;primaryKey;default:ncaaf"`
+	TeamID       int64       `json:"team_id" gorm:"column:team_id;primaryKey;not null"`
+	Year         int64       `json:"year" gorm:"column:year;primaryKey;not null"`
+	Week         int64       `json:"week" gorm:"column:week;primaryKey;not null"`
+	Postseason   int64       `json:"postseason" gorm:"column:postseason;primaryKey"`
+	RatingPoints float64     `json:"rating_points" gorm:"column:rating_points;type:double precision;not null"`
+	RatingRank   int64       `json:"rating_rank" gorm:"column:rating_rank;not null"`
+	// ThroughKickoff is the resolved window cutoff: every donor game in the
+	// snapshot kicked off at or before this instant.
+	ThroughKickoff time.Time `json:"through_kickoff" gorm:"column:through_kickoff;not null"`
+	ModelVersion   string    `json:"model_version" gorm:"column:model_version;not null"`
+}
+
+func (FBSMarginWeekRating) TableName() string {
+	return "fbs_margin_week_ratings"
+}
+
 type Game struct {
 	GameID     int64       `json:"game_id" gorm:"column:game_id;primaryKey;not null;unique"`
 	StartTime  time.Time   `json:"start_time" gorm:"column:start_time"`
