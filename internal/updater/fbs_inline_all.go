@@ -48,7 +48,7 @@ type priorRun struct {
 	// turns it off so no stored prior row is ever read on that path.
 	priorEnabled bool
 	// margin, when set, captures the resolved latest FBS window for the
-	// opt-in live margin-rating snapshot. Only the scheduled latest run
+	// live margin-rating snapshot. Only the scheduled latest run
 	// sets it; the inline rebuild never does.
 	margin *marginCapture
 }

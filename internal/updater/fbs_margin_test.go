@@ -298,11 +298,9 @@ func assertPublishedRowsEquivalent(t *testing.T, got, want []database.TeamWeekRe
 	}
 }
 
-// TestMarginRating_BaselineRowsUnchangedWhenOptIn proves the opt-in changes
-// nothing about the published rankings: a margin-enabled run's
-// team_week_results rows are bit-identical to the baseline run's on the same
-// database.
-func TestMarginRating_BaselineRowsUnchangedWhenOptIn(t *testing.T) {
+// TestMarginRating_BaselineRowsUnchanged verifies that the extra snapshot
+// does not change the published team_week_results rows.
+func TestMarginRating_BaselineRowsUnchanged(t *testing.T) {
 	u, _ := observedMarginLogger(t)
 	seedMarginFixtureEquivalence(t, u)
 	stubNow(t, esObservedClock())
@@ -490,10 +488,9 @@ func TestMarginRating_RefusesStaleOverwrite(t *testing.T) {
 	}
 }
 
-// TestMarginRating_CoexistsWithEarlySeasonPrior proves the two opt-ins
-// compose: the prior blend still applies to the published FBS rows and the
-// margin snapshot is still stored — the margin model never reads the stored
-// prior.
+// TestMarginRating_CoexistsWithEarlySeasonPrior verifies that the optional
+// prior blend still affects published FBS rows, while the margin rating
+// uses its own inputs and still stores a snapshot.
 func TestMarginRating_CoexistsWithEarlySeasonPrior(t *testing.T) {
 	plainDB := setupTestDB(t)
 	bothDB := setupTestDB(t)

@@ -5,9 +5,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"github.com/robby-barton/stats-go/internal/database"
 	"github.com/robby-barton/stats-go/internal/espn"
@@ -15,42 +13,13 @@ import (
 	"github.com/robby-barton/stats-go/internal/sport"
 )
 
-// TestScheduleCommand_MarginFlagDefaultOffAndEnv verifies the opt-in live
-// FBS margin rating flag: it is registered on the schedule command, defaults
-// off, and its default follows the Compose FBS_MARGIN_RATING variable with
-// the same unambiguous truthy spellings as NCAAW_POLLING.
-func TestScheduleCommand_MarginFlagDefaultOffAndEnv(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	cmd, err := scheduleCommand(zap.NewNop().Sugar(), db, "")
+func TestScheduleCommand_MarginDoesNotRequireAFlag(t *testing.T) {
+	cmd, err := scheduleCommand(zap.NewNop().Sugar(), flowDB(t), "")
 	if err != nil {
 		t.Fatalf("scheduleCommand: %v", err)
 	}
-	flag := cmd.Flags().Lookup("fbs-margin-rating")
-	if flag == nil {
-		t.Fatal("flag fbs-margin-rating is not registered")
-	}
-	if flag.DefValue != "false" {
-		t.Errorf("fbs-margin-rating default = %q, want false", flag.DefValue)
-	}
-
-	for env, want := range map[string]bool{
-		"":      false,
-		"0":     false,
-		"false": false,
-		"off":   false,
-		"yes":   true,
-		"True":  true,
-		"1":     true,
-		"on":    true,
-	} {
-		if got := fbsMarginRatingDefault(env); got != want {
-			t.Errorf("fbsMarginRatingDefault(%q) = %v, want %v", env, got, want)
-		}
+	if cmd.Flags().Lookup("fbs-margin-rating") != nil {
+		t.Fatal("scheduled football margin ratings must not have an opt-in flag")
 	}
 }
 
@@ -77,11 +46,9 @@ func seedMarginRoutingWorld(t *testing.T, db *gorm.DB) {
 	}
 }
 
-// TestDefaultRankingRunner_MarginRoutesFootballOnly proves the margin opt-in
-// changes only the football runner: football stores a shadow snapshot for
-// the latest window alongside the unchanged baseline publication, while
-// men's basketball keeps the exact baseline runner even if the flag were
-// miswired onto it.
+// TestDefaultRankingRunner_MarginRoutesFootballOnly verifies that the default
+// football runner stores a shadow snapshot without changing normal publication
+// or enabling the calculation for men's basketball.
 func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 	t.Run("football stores a snapshot and still deploys", func(t *testing.T) {
 		db := flowDB(t)
@@ -96,9 +63,9 @@ func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ss := sportSchedule{Name: footballScheduleName}
-		if deploy, err := ss.defaultRankingRunner(u, false, true)(); err != nil || !deploy {
-			t.Fatalf("successful margin-enabled ranking must trigger deploy; got deploy=%v, err=%v", deploy, err)
+		ss := scheduledSports(false)[0].schedule
+		if deploy, err := ss.defaultRankingRunner(u, false)(); err != nil || !deploy {
+			t.Fatalf("successful football ranking must trigger deploy; got deploy=%v, err=%v", deploy, err)
 		}
 		var rows []database.TeamWeekResult
 		if err := db.Where("sport = ?", sport.Football).Find(&rows).Error; err != nil {
@@ -129,7 +96,7 @@ func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("men's basketball ignores the flag", func(t *testing.T) {
+	t.Run("men's basketball stores no snapshot", func(t *testing.T) {
 		db := flowDB(t)
 		seedFlowSeason(t, db, 2025, sport.Basketball)
 		if err := db.Create(&database.Game{GameID: 5001, Season: 2025, Week: 2,
@@ -143,7 +110,7 @@ func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		ss := sportSchedule{Name: string(sport.Basketball)}
-		if deploy, err := ss.defaultRankingRunner(u, false, true)(); err != nil || !deploy {
+		if deploy, err := ss.defaultRankingRunner(u, false)(); err != nil || !deploy {
 			t.Fatalf("basketball runner must stay baseline; got deploy=%v, err=%v", deploy, err)
 		}
 		var shadow []database.FBSMarginWeekRating

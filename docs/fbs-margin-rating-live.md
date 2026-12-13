@@ -1,12 +1,9 @@
-# Live FBS margin-strength rating snapshots (opt-in, default off)
+# Live FBS margin-strength rating snapshots
 
-The scheduled football updater can persist a *shadow* FBS margin-strength
-rating snapshot alongside each successfully published latest ranking. The
-feature is **off by default** and controlled by a single flag:
-without `updater schedule --fbs-margin-rating` (or `FBS_MARGIN_RATING=true`
-in Compose) nothing on this path runs, no shadow row is ever written, and the
-scheduler behaves exactly as before. This document covers the stored table,
-the write contract, activation/rollback, and the realistic limitations.
+The scheduled football updater automatically stores a *shadow* FBS
+margin-strength rating snapshot after each successful latest ranking refresh.
+It does not change the published rankings. No flag or environment setting
+is required.
 
 The rating math itself is unchanged from the research tool: see
 [the margin-rating document](ncaaf-margin-rating.md) for the model, the donor
@@ -16,10 +13,8 @@ solve path, and the persistence below.
 
 ## What is and is not wired
 
-- **Wired:** the scheduled football ranking worker only
-  (`updater schedule --fbs-margin-rating`, default from `FBS_MARGIN_RATING`).
-  It works in both states of `--fbs-early-season-prior`; the two opt-ins are
-  independent and compose.
+- **Wired:** the scheduled football ranking worker (`updater schedule`),
+  whether or not `--fbs-early-season-prior` is enabled.
 - **Not wired:** the ranking algorithm, the published SRS/composite numbers,
   one-shot commands (`ranking`, `backfill`), basketball, stats-web, and any
   historical backfill. **Nothing reads `fbs_margin_week_ratings` to compute
@@ -94,18 +89,17 @@ staged FBS rows' actual year, week, and postseason values.
   itself still succeeds and still deploys, because the baseline publication
   succeeded. Monitoring hooks on the log phrases `fbs margin rating`.
 
-## What off and unsupported windows do
+## Scope and skipped windows
 
 | Situation | Behavior |
 | --- | --- |
-| Flag off (default) | Nothing runs; the table is never read or written; baseline behavior is bit-for-bit unchanged. |
 | Manual/one-shot ranking runs | Never read or write the table. |
-| Other sports | Never routed to the feature (the runner gates on football as well as the command wiring). |
+| Other sports | Never read or write the table. |
 | Season with no stored games yet (latest window resolves from an earlier season) | Skip: no same-season window exists yet. |
 | Stored phase other than 0/1 (preseason anchor) | Skip. |
 | Latest kickoff after the observed clock (bad clock or bad data) | Skip: no future kickoffs. |
 | Season at or before the 2004 warm-up | Skip. |
-| Donor bound exceeded, donor data unusable, solve failure, key disagreement | Fail closed: no snapshot, warning that any stored snapshot is old. |
+| Donor bound exceeded, donor data unusable, solve failure, key disagreement | Log a warning and leave any stored snapshot unchanged. |
 
 Supported windows: the scheduled **latest regular window** and the
 **latest phase-1 postseason window** of the football scheduler. Explicit
@@ -128,29 +122,19 @@ PostgreSQL precision, never a sub-microsecond computed instant), so the
 inclusive SQL comparison is exact rather than relying on nanosecond
 precision.
 
-## Activation and rollback
+## Deployment and rollback
 
-Enable (one-time, per environment):
+The `migrate-schema` one-shot service creates the table before the updater
+starts. After deployment, the next successful scheduled football ranking
+refresh calculates and writes the first eligible snapshot. Startup alone
+does not trigger a refresh, and there is no historical backfill.
 
-```sh
-# Set this in the Compose .env file, then redeploy the migrated stack:
-FBS_MARGIN_RATING=true
-# Or run the migrated updater directly:
-updater schedule --fbs-margin-rating
-```
-
-The `migrate-schema` one-shot service creates the empty table on the next
-deployment; no data migration is involved and existing rows elsewhere are
-untouched.
-
-Disable / rollback: set `FBS_MARGIN_RATING=false` (or drop the flag) and
-restart. Existing rows stay available for analysis; the published rankings
-never depended on them. Rolling back the code does not require dropping the
-table: older deployments ignore it.
+Rolling back the updater code does not require dropping the table: older
+versions ignore it, and the stored snapshots remain available for analysis.
 
 ## Realistic timing and limitations
 
-- Each scheduled ranking wake with the flag on reads the bounded donor input
+- Each eligible scheduled football ranking refresh reads the bounded donor input
   (cold prior chain once per season, ~18 ms of math at 2020s scale per the
   comparison document's benchmark table, plus ~17k donor rows in the
   mid-2020s) and one window solve (~1 ms). The donor row bound is 32768 rows

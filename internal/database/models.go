@@ -83,12 +83,10 @@ func (FBSSeasonPrior) TableName() string {
 	return "fbs_season_priors"
 }
 
-// FBSMarginWeekRating is one team's opt-in live FBS margin-strength rating
-// snapshot for one published ranking window. It is a shadow artifact written
-// only by the scheduled football worker behind the opt-in --fbs-margin-rating
-// flag (FBS_MARGIN_RATING env); it is never an input to the ranking pipeline,
-// the SRS/composite numbers, or stats-web, and manual ranking runs and
-// disabled schedules never read or write it.
+// FBSMarginWeekRating is one team's FBS margin-strength rating for a
+// published ranking window. Only the scheduled football worker writes it.
+// It is never an input to the ranking pipeline, published SRS/composite
+// numbers, or stats-web.
 //
 // The primary key matches team_week_results' published-window key
 // (sport, team_id, year, week, postseason). Each scheduled run replaces the

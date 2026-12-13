@@ -146,8 +146,8 @@ construction (equivalence and out-of-order reuse are covered by tests in
 
 Also wired, strictly opt-in and default off: the scheduled football updater
 persists a shadow snapshot of this rating per published latest window in
-`fbs_margin_week_ratings` (`schedule --fbs-margin-rating`, default from
-`FBS_MARGIN_RATING`). The live path explicitly handles the latest ranking
+`fbs_margin_week_ratings` automatically on scheduled football ranking
+refreshes. The live path explicitly handles the latest ranking
 window — the production loader anchors it at the latest stored kickoff, and
 plural games can share that timestamp — via the inclusive
 `ComputeWithPriorThrough` solve over `start_time <= cutoff` donor rows with

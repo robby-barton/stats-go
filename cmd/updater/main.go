@@ -183,9 +183,8 @@ type sportSchedule struct {
 // keys several women's-only behaviors off it.
 const ncaawScheduleName = "ncaaw"
 
-// footballScheduleName is the football schedule label; the opt-in live FBS
-// margin rating is football-only and the runner keys off it as a defensive
-// second gate next to the command wiring.
+// footballScheduleName selects the football worker, including its live FBS
+// margin-rating calculation.
 const footballScheduleName = "ncaaf"
 
 // rankingRunner runs one scheduled ranking update and reports whether to
@@ -193,25 +192,16 @@ const footballScheduleName = "ncaaf"
 // update; women's basketball deploys only after publishing a snapshot.
 type rankingRunner func() (published bool, err error)
 
-// defaultRankingRunner returns the production ranking runner for the
-// schedule: the women's latest-snapshot publication, the opt-in football
-// prior blend, the opt-in live FBS margin rating (with the prior's own
-// semantics preserved in either state), or the baseline recent rankings —
-// the exact switch the worker has always performed, with the margin flag
-// layered on top of it.
-func (ss sportSchedule) defaultRankingRunner(
-	u *updater.Updater, fbsPriorEnabled bool, fbsMarginEnabled bool,
-) rankingRunner {
+// defaultRankingRunner selects women's latest-snapshot publication, scheduled
+// football rankings plus the FBS margin rating, or baseline men's basketball.
+func (ss sportSchedule) defaultRankingRunner(u *updater.Updater, fbsPriorEnabled bool) rankingRunner {
 	womens := ss.Name == ncaawScheduleName
 	return func() (bool, error) {
 		switch {
 		case womens:
 			return u.UpdateScheduledNCAAWRankings()
-		case fbsMarginEnabled && ss.Name == footballScheduleName:
+		case ss.Name == footballScheduleName:
 			err := u.UpdateRecentRankingsWithMargin(fbsPriorEnabled)
-			return err == nil, err
-		case fbsPriorEnabled:
-			err := u.UpdateRecentRankingsWithPrior()
 			return err == nil, err
 		default:
 			err := u.UpdateRecentRankings()
@@ -333,13 +323,11 @@ func (ss sportSchedule) registerJobs(
 	al *alerter,
 	wg *sync.WaitGroup,
 	fbsPriorEnabled bool,
-	fbsMarginEnabled bool,
 ) {
 	update := make(chan bool, 1)
 	requestRanking := ss.requestRankingFunc(update)
 
-	ss.runRankingWorker(ctx, update,
-		ss.defaultRankingRunner(u, fbsPriorEnabled, fbsMarginEnabled), d, al, log, wg)
+	ss.runRankingWorker(ctx, update, ss.defaultRankingRunner(u, fbsPriorEnabled), d, al, log, wg)
 
 	// A large women's slate can outlast a tick. Let the next tick catch up
 	// rather than running two imports for the same sport at once.
@@ -465,7 +453,7 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 	sports := []scheduledSport{
 		{
 			schedule: sportSchedule{
-				Name:          "ncaaf",
+				Name:          footballScheduleName,
 				GamesCron:     "*/5 * * 1,8-12 *",
 				TeamInfoCron:  "0 5 * 1,8-12 0",
 				NewSeasonCron: "0 6 10 8 *",
@@ -507,7 +495,6 @@ func scheduleCommand(
 		return nil, errors.New("schedule: nil DB or logger")
 	}
 	var fbsPriorEnabled bool
-	var fbsMarginRating bool
 	var ncaawPolling bool
 	cmd := &cobra.Command{
 		Use:   "schedule",
@@ -542,8 +529,7 @@ func scheduleCommand(
 					return err
 				}
 				enabled := fbsPriorEnabled && sp.sport == espn.CollegeFootball
-				marginEnabled := fbsMarginRating && sp.sport == espn.CollegeFootball
-				sp.schedule.registerJobs(ctx, s, log, u, d, al, &wg, enabled, marginEnabled)
+				sp.schedule.registerJobs(ctx, s, log, u, d, al, &wg, enabled)
 				if sp.sport == espn.CollegeFootball {
 					footballUpdater = u
 				}
@@ -553,10 +539,6 @@ func scheduleCommand(
 				if err := registerFBSPriorRetryJob(ctx, s, log, footballUpdater); err != nil {
 					return err
 				}
-			}
-			if fbsMarginRating {
-				log.Info("fbs margin rating enabled: live FBS margin-strength snapshots " +
-					"are stored alongside scheduled football rankings")
 			}
 			end := make(chan os.Signal, 1)
 			signal.Notify(end, syscall.SIGINT, syscall.SIGTERM)
@@ -583,7 +565,7 @@ func scheduleCommand(
 	}
 	// The sole opt-in FBS early-season prior flag. Default off: with the
 	// flag unset no prior job is registered, no stored prior row is ever
-	// read or written, and every ranking path stays at the exact baseline.
+	// read or written, and the published ranking does not use the blend.
 	cmd.Flags().BoolVar(&fbsPriorEnabled, "fbs-early-season-prior", false,
 		"automatically freeze and blend a stored FBS preseason prior into scheduled football rankings (default off)")
 	// The opt-in women's polling flag. Default off: with the flag unset (and
@@ -594,14 +576,6 @@ func scheduleCommand(
 	cmd.Flags().BoolVar(&ncaawPolling, "ncaaw-polling", ncaawPollingDefault(os.Getenv("NCAAW_POLLING")),
 		"register scheduled women's basketball jobs (games, team info, season init with retry, rankings) "+
 			"(default from NCAAW_POLLING, default off)")
-	// The opt-in live FBS margin rating flag. Default off: with the flag
-	// unset no shadow row is ever written and every ranking path stays at
-	// the exact baseline. The Compose FBS_MARGIN_RATING variable supplies
-	// the default so an environment can opt in without touching the command
-	// line; the explicit flag still overrides it.
-	cmd.Flags().BoolVar(&fbsMarginRating, "fbs-margin-rating", fbsMarginRatingDefault(os.Getenv("FBS_MARGIN_RATING")),
-		"persist opt-in live FBS margin-strength rating snapshots alongside scheduled football rankings "+
-			"(default from FBS_MARGIN_RATING, default off)")
 	return cmd, nil
 }
 
@@ -610,20 +584,6 @@ func scheduleCommand(
 // its .env override; only unambiguous truthy spellings enable polling, and
 // anything else (including unset) stays off.
 func ncaawPollingDefault(env string) bool {
-	return envEnabled(env)
-}
-
-// fbsMarginRatingDefault resolves the --fbs-margin-rating flag default from
-// the Compose FBS_MARGIN_RATING environment variable, with the same unambiguous
-// truthy spellings as NCAAW_POLLING; anything else (including unset) stays off.
-func fbsMarginRatingDefault(env string) bool {
-	return envEnabled(env)
-}
-
-// envEnabled is the shared opt-in environment parser: only the unambiguous
-// truthy spellings enable a feature, and anything else (including unset)
-// stays off.
-func envEnabled(env string) bool {
 	switch strings.ToLower(strings.TrimSpace(env)) {
 	case "1", "true", "yes", "on":
 		return true

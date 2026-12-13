@@ -61,7 +61,7 @@ func registerScheduleAt(
 		d.stop()
 	})
 
-	ss.registerJobs(ctx, s, log, u, d, al, &wg, false, false)
+	ss.registerJobs(ctx, s, log, u, d, al, &wg, false)
 	s.Start()
 	return s.Jobs()
 }

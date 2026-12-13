@@ -215,7 +215,7 @@ func (u *Updater) rankingForWeek(year int64, week int64, run *priorRun) ([]datab
 					u.applyPriorWindow(fbsRanking, fbsIn, fbsWindow, prior, clock, latest)
 				}
 			}
-			// Opt-in live margin rating: capture the exact in-memory window,
+			// Live margin rating: capture the exact in-memory window,
 			// field, and published key the incumbent FBS ranking just used,
 			// inside the same read path. The capture cannot fail the run; the
 			// snapshot is persisted only after the baseline publication.
@@ -290,20 +290,15 @@ func (u *Updater) publishRecentRankings(run *priorRun) error {
 	return u.insertRankingsToDB(weekRankings)
 }
 
-// UpdateRecentRankingsWithMargin is the scheduled football entry point with
-// the opt-in live FBS margin rating enabled. It publishes the exact same
-// latest ranking snapshot the flag-less scheduler would — the baseline
-// publication and its transaction semantics are unchanged, with or without
-// the early-season prior — and additionally persists one margin-rating
-// shadow snapshot for the same resolved window after that publication
-// committed.
+// UpdateRecentRankingsWithMargin is the scheduled football entry point. It
+// publishes the normal latest ranking, with or without the early-season
+// prior, then persists an FBS margin rating for that same window.
 //
 // The FBS field and cutoff are captured inside the ranking pass, so the
 // calculation never re-resolves the binding to the published key. The donor
 // reads, candidate solve, and shadow write run only after baseline publication
 // succeeds: a failed read or write is logged and cannot roll back rankings. Nothing
-// reads fbs_margin_week_ratings to compute any ranking, and with the
-// schedule flag off nothing on this path runs at all.
+// reads fbs_margin_week_ratings to compute any published ranking.
 func (u *Updater) UpdateRecentRankingsWithMargin(priorEnabled bool) error {
 	if u.espn.SportInfo() != espn.CollegeFootball {
 		return errors.New("fbs margin rating: football updater required")

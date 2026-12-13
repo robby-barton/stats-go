@@ -68,10 +68,9 @@ schedules; women's basketball joins it only behind the opt-in
 `schedule --ncaaw-polling` flag (default off, `NCAAW_POLLING` env): Eastern-
 pinned games/team-info/season-init crons over the Nov–Apr season, a bounded
 daily season-init retry across the November 1–14 opener window, and ranking
-updates through the same shared ranking worker and deploy coalescer; the
-sole opt-in `--fbs-margin-rating` flag (default off, `FBS_MARGIN_RATING`
-env) layers live FBS margin-rating shadow snapshots onto the football
-worker's successful publications.
+updates through the same shared ranking worker and deploy coalescer. The
+football worker also stores live FBS margin-rating snapshots after each
+successful ranking publication.
 Its `backfill` command audits daily ESPN finals and D-I metadata for every
 imported year, then atomically replaces the explicitly scoped women's ranking
 seasons. Rank rows for other sports and lookback-only years are untouched.
@@ -208,19 +207,15 @@ a freeze job nor reads or writes stored prior rows. The blend only substitutes
 docs/fbs-early-season-prior.md for the policy and one-time
 enable/disable.
 
-### Live FBS Margin-Rating Snapshot (opt-in, default off)
+### Live FBS Margin-Rating Snapshot
 
-With the sole `--fbs-margin-rating` flag (default from the `FBS_MARGIN_RATING`
-Compose variable, same opt-in pattern as `NCAAW_POLLING`), the scheduled
-football ranking worker additionally persists a shadow FBS margin-strength
-rating snapshot per successfully published latest window. The candidate is
-computed from the exact in-memory resolved window, cutoff, and FBS field the
-incumbent baseline ranking just used (captured inside `rankingForWeek`,
-never re-resolved after publication), and is written only after the baseline
-publication committed, in its own publication-serialized transaction — so a
-candidate or shadow-write failure is a logged warning (the previously stored
-snapshot stays, reported old) that never takes down the publication or
-changes its rows. The write replaces exactly one window key
+After each successful latest ranking refresh, the scheduled football worker
+also computes and writes an FBS margin-strength snapshot. There is no flag.
+`rankingForWeek` captures the published window, cutoff, and FBS field, so
+the shadow work does not need to resolve the window again. Calculation and
+storage happen after baseline publication commits; a shadow failure logs a
+warning and leaves any previous snapshot and the published rankings
+unchanged. The write replaces exactly one window key
 (`fbs_margin_week_ratings`, one row per `sport,team_id,year,week,postseason`
 like `team_week_results`, with `rating_points` double precision,
 `rating_rank`, `through_kickoff` timestamptz, and a stable
@@ -232,7 +227,7 @@ latest-kickoff-cutoff path (`ComputeWithPriorThrough`); regular and
 completed phase-1 postseason windows are supported and everything else
 fails closed/skips. Nothing reads the table to compute any ranking, and
 stats-web is untouched. See docs/fbs-margin-rating-live.md for the contract,
-activation/rollback, and limitations.
+deployment/rollback, and limitations.
 
 ### Ranker Struct
 

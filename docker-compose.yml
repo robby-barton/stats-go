@@ -39,11 +39,6 @@ services:
       # to keep the scheduler football + men's basketball only. Catch up
       # missed games before enabling; the poll covers two Eastern dates.
       NCAAW_POLLING: ${NCAAW_POLLING:-false}
-      # Opt-in live FBS margin-strength rating snapshots (feeds the updater's
-      # --fbs-margin-rating flag default; the flag still overrides). Leave
-      # false to keep the scheduler from writing the shadow
-      # fbs_margin_week_ratings table. See docs/fbs-margin-rating-live.md.
-      FBS_MARGIN_RATING: ${FBS_MARGIN_RATING:-false}
       DEPLOY_SCRIPT: ${DEPLOY_SCRIPT:-/scripts/deploy-web.sh}
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
       SMTP_HOST: ${SMTP_HOST:-}

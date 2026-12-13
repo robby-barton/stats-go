@@ -18,7 +18,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Opt-in live FBS margin rating (scheduled football worker only)
+// Live FBS margin rating (scheduled football worker only)
 // ---------------------------------------------------------------------------
 
 // marginModelVersion pins the rating math that produced the stored points.
@@ -26,8 +26,8 @@ import (
 // docs/ncaaf-margin-rating.md); a future change to the math must bump this
 // version so old shadow rows stay identifiable as old. Nothing reads this
 // table to change any ranking, SRS, or composite number: it is a persisted
-// research snapshot, written only by the scheduled worker behind the opt-in
-// flag, and stats-web keeps reading the published rankings unchanged.
+// research snapshot, written only by the scheduled football worker.
+// stats-web keeps reading the published rankings unchanged.
 const marginModelVersion = "fbs-margin-week-rating/1"
 
 // marginDonorRowBound caps the donor game rows one margin computation may

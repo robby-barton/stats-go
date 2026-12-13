@@ -15,7 +15,7 @@ import (
 	"github.com/robby-barton/stats-go/internal/sport"
 )
 
-// TestIntegration_MarginRatingSnapshotOnPostgres exercises the opt-in live
+// TestIntegration_MarginRatingSnapshotOnPostgres exercises the scheduled live
 // margin-rating shadow write against the disposable PostgreSQL harness: the
 // scheduled flow publishes baseline rankings and stores the snapshot with the
 // documented column types and window key, then replaces the same window

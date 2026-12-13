@@ -117,7 +117,7 @@ make updater OPTS="ncaaw ranking"                 # compute the latest women's r
 
 | Subcommand | Command | Flags | Description |
 |------------|---------|-------|-------------|
-| `schedule` | | `--fbs-early-season-prior`, `--fbs-margin-rating`, `--ncaaw-polling` | Run as scheduled service (football and men's basketball). The prior flag is opt-in (default off) and only affects scheduled football rankings — see [the early-season prior document](docs/fbs-early-season-prior.md). `--fbs-margin-rating` is opt-in (default off, `FBS_MARGIN_RATING` env) and persists shadow FBS margin-rating snapshots alongside scheduled football rankings — see [the live margin-rating document](docs/fbs-margin-rating-live.md). `--ncaaw-polling` is opt-in (default off, `NCAAW_POLLING` env) and adds the women's basketball jobs — see [the launch plan](docs/ncaaw-launch-plan.md) |
+| `schedule` | | `--fbs-early-season-prior`, `--ncaaw-polling` | Run as scheduled service (football and men's basketball). Successful football ranking refreshes also store [FBS margin ratings](docs/fbs-margin-rating-live.md). `--fbs-early-season-prior` optionally blends a [preseason prior](docs/fbs-early-season-prior.md) into published football rankings. `--ncaaw-polling` optionally adds the women's basketball jobs (`NCAAW_POLLING` env) — see [the launch plan](docs/ncaaw-launch-plan.md) |
 | `ncaaf` / `ncaam` / `ncaaw` | `games` | `--all`, `--single <id>`, `--year <y>` | Update games (current week by default) |
 | | `ranking` | `--all`, `--fbs-early-season-prior` | Update rankings (current season by default; the prior flag requires `--all` and is football-only) |
 | | `teams` | | Update team info from ESPN |
@@ -180,29 +180,19 @@ automatic freeze policy, the stored-artifact contract, baseline fallback,
 and how to disable it. Without the flag no prior job is registered, the
 stored table is never read or written, and nothing changes.
 
-### Live FBS margin-rating snapshots (opt-in, default off)
+### Live FBS margin-rating snapshots
 
-With `--fbs-margin-rating` (or `FBS_MARGIN_RATING=true` in Compose's
-`.env`), the scheduled football ranking worker additionally stores one
-shadow snapshot of the research-only FBS margin-strength rating (see
-[the comparison document](docs/ncaaf-margin-rating.md)) per successfully
-published latest ranking window, in the additive
-`fbs_margin_week_ratings` table. The snapshot uses the exact window, cutoff,
-and FBS field the published ranking just used, is written only after the
-baseline publication committed, and can never change a published ranking:
-a candidate or write failure only logs that any stored snapshot is old.
-Nothing reads the table to compute any ranking; the published SRS and
-composite are untouched, and stats-web keeps reading `team_week_results`
-only.
+On each successful scheduled football ranking refresh, the updater also
+calculates the [FBS margin-strength rating](docs/ncaaf-margin-rating.md)
+and stores it in `fbs_margin_week_ratings`. No flag or environment setting
+is needed. The snapshot matches the published window, cutoff, and FBS
+field. Its calculation and write happen after the normal rankings are
+published, so a failure only logs a warning and keeps any previous
+snapshot. Published SRS, composite rankings, and stats-web are unchanged.
 
-```sh
-updater schedule --fbs-margin-rating
-```
-
-Works in both states of `--fbs-early-season-prior`; the opt-ins compose.
-See [docs/fbs-margin-rating-live.md](docs/fbs-margin-rating-live.md) for
-the table contract, atomic replacement, activation/rollback, and
-limitations.
+This runs whether or not `--fbs-early-season-prior` is enabled. See
+[the live snapshot documentation](docs/fbs-margin-rating-live.md) for the
+schema, an SRS comparison query, and deployment notes.
 
 ## Development
 
