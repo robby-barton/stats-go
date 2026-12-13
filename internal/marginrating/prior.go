@@ -36,8 +36,9 @@ func (p *PreparedPrior) Season() int64 {
 
 // Prepare rebuilds the recursive previous-season prior chain for fieldSeason
 // from warmUp over history: the end rating of each season s in [warmUp,
-// fieldSeason-1] is recomputed at PriorCutoff(s) over that season's own FBS
-// field, carrying the chain from warmUp (computed with zero priors). The
+// fieldSeason-1] is recomputed at PriorCutoff(s) over that season's own
+// division field, carrying the chain from warmUp (computed with zero
+// priors). The
 // result is stamped with fieldSeason. This is the cold, cutoff-independent
 // work; the per-window solve is ComputeWithPrior.
 func Prepare(fieldSeason, warmUp int64, history History) (*PreparedPrior, error) {
@@ -47,7 +48,7 @@ func Prepare(fieldSeason, warmUp int64, history History) (*PreparedPrior, error)
 	prior := &PreparedPrior{season: fieldSeason, anchored: fieldSeason > warmUp}
 	priors := map[int64]float64{}
 	for season := warmUp; season < fieldSeason; season++ {
-		priorField, err := fbsField(history, season)
+		priorField, err := memberField(history, season)
 		if err != nil {
 			return nil, err
 		}
@@ -62,9 +63,9 @@ func Prepare(fieldSeason, warmUp int64, history History) (*PreparedPrior, error)
 	return prior, nil
 }
 
-// ComputeWithPrior rates field (the target-season FBS field) at cutoff with
-// an already prepared prior. prior must be stamped for the season being
-// solved; history only needs that season's FBS membership and that season's
+// ComputeWithPrior rates field (the target-season division field) at cutoff
+// with an already prepared prior. prior must be stamped for the season being
+// solved; history only needs that season's division membership and that season's
 // donor rows (same-season inputs only — the chain inside prior already
 // carries every earlier season). Any number of windows of the stamped season
 // can share one prepared prior, in any cutoff order: each solve reads only

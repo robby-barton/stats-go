@@ -54,7 +54,7 @@ const (
 	PriorWeight = 3.0
 
 	// PriorPull is the fraction of the previous-season end rating the
-	// regularization anchors to. Teams without any previous FBS history
+	// regularization anchors to. Teams without any previous division history
 	// have no prior and shrink toward zero.
 	PriorPull = 0.70
 
@@ -83,7 +83,8 @@ var boundaryLoc = func() *time.Location {
 
 // Game is one donor game row. The caller is responsible for selecting rows
 // that satisfy the donor SQL contract (valid completed scored football games,
-// no retries, no preseason, phases 0/1, own-season FBS membership on both
+// no retries, no preseason, phases 0/1, own-season membership (of the
+// caller's division scope) on both
 // sides); Rate re-validates shape and fails closed on malformed rows.
 type Game struct {
 	Season    int64
@@ -101,13 +102,17 @@ type FieldTeam struct {
 	ID int64
 }
 
-// Membership reports FBS membership by season: Membership[season][teamID].
-// Donor eligibility always uses the donor game's own season membership, never
-// the target field's membership.
+// Membership reports donor-division membership by season:
+// Membership[season][teamID]. The caller's division scope decides what a
+// member is (the FBS field for every existing series, the FCS field for the
+// ranker's FCS preview); the math is division-agnostic. Donor eligibility
+// always uses the donor game's own season membership, never the target
+// field's membership.
 type Membership map[int64]map[int64]bool
 
-// FBS reports whether teamID was an FBS member in season.
-func (m Membership) FBS(season, teamID int64) bool {
+// Contains reports whether teamID was a member of the history's division in
+// season.
+func (m Membership) Contains(season, teamID int64) bool {
 	seasons, ok := m[season]
 	if !ok {
 		return false
@@ -115,7 +120,7 @@ func (m Membership) FBS(season, teamID int64) bool {
 	return seasons[teamID]
 }
 
-// History is the donor data a computation consumes: per-season FBS membership
+// History is the donor data a computation consumes: per-season division membership
 // and per-season candidate game rows. Both maps must have an entry for every
 // season from the warm-up through the anchor season; missing entries fail
 // closed instead of silently dropping history.
@@ -149,7 +154,7 @@ func PriorCutoff(season int64) time.Time {
 	return time.Date(int(season)+1, time.January, 31, 8, 0, 0, 0, boundaryLoc)
 }
 
-// Compute rates field (the target-season FBS field) at cutoff in one shot:
+// Compute rates field (the target-season division field) at cutoff in one shot:
 // it prepares the recursive previous-season prior chain (Prepare) and then
 // solves the window against it (ComputeWithPrior). It is the convenience API
 // for a single computation; callers that rate several cutoffs of the same
@@ -164,15 +169,15 @@ func Compute(field []FieldTeam, fieldSeason int64, cutoff time.Time, warmUp int6
 	return ComputeWithPrior(prior, field, cutoff, history)
 }
 
-// fbsField returns the sorted FBS team IDs of one season.
-func fbsField(history History, season int64) ([]int64, error) {
+// memberField returns the sorted member team IDs of one season.
+func memberField(history History, season int64) ([]int64, error) {
 	teams, ok := history.Membership[season]
 	if !ok || len(teams) == 0 {
-		return nil, fmt.Errorf("marginrating: missing or empty FBS membership for season %d", season)
+		return nil, fmt.Errorf("marginrating: missing or empty division membership for season %d", season)
 	}
 	ids := make([]int64, 0, len(teams))
-	for id, fbs := range teams {
-		if fbs {
+	for id, member := range teams {
+		if member {
 			ids = append(ids, id)
 		}
 	}
@@ -206,7 +211,7 @@ func computeOne(field []int64, season int64, cutoff time.Time, history History, 
 	}
 
 	if len(history.Membership[season]) == 0 {
-		return nil, fmt.Errorf("marginrating: missing or empty FBS membership for season %d", season)
+		return nil, fmt.Errorf("marginrating: missing or empty division membership for season %d", season)
 	}
 	games, ok := history.Games[season]
 	if !ok {
@@ -222,7 +227,7 @@ func computeOne(field []int64, season int64, cutoff time.Time, history History, 
 				game.HomeID, game.AwayID, game.Season, season)
 		}
 		if (!game.StartTime.Before(cutoff) && (!through || !game.StartTime.Equal(cutoff))) ||
-			!history.Membership.FBS(season, game.HomeID) || !history.Membership.FBS(season, game.AwayID) ||
+			!history.Membership.Contains(season, game.HomeID) || !history.Membership.Contains(season, game.AwayID) ||
 			!indexHas(index, game.HomeID) || !indexHas(index, game.AwayID) {
 			continue
 		}

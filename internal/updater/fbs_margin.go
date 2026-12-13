@@ -185,50 +185,30 @@ func captureMarginWindow(
 }
 
 // calculateMarginSnapshot reads the bounded historical and live inputs from
-// one database snapshot, using only the window captured before publication.
+// one database snapshot and solves the captured window through the shared
+// window helper (internal/marginrating/load.ComputeWindow), which the
+// ranker's opt-in preview runs verbatim so both paths cannot drift.
 func calculateMarginSnapshot(db *gorm.DB, w marginWindow) (*marginSnapshot, error) {
-	var history marginrating.History
-	var current marginrating.History
+	var rating *marginrating.Rating
 	var opts *sql.TxOptions
 	if db.Name() == postgresDialect {
 		opts = &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		input, err := marginload.PriorInputScoped(
-			tx, marginrating.WarmUpSeasonV2, w.year, marginDonorRowBound, marginKickoffFloor)
-		if err != nil {
-			return fmt.Errorf("donor input: %w", err)
-		}
-		history = input.History
-		games, err := marginload.WindowGamesThroughScoped(
-			tx, w.year, w.cutoff, marginDonorRowBound-input.GameRows, marginKickoffFloor)
-		if err != nil {
-			return fmt.Errorf("same-season donor rows: %w", err)
-		}
-		current = marginrating.History{
-			Membership: marginrating.Membership{w.year: history.Membership[w.year]},
-			Games:      map[int64][]marginrating.Game{w.year: games},
-		}
-		return nil
+		var err error
+		rating, err = marginload.ComputeWindow(tx, marginload.WindowSpec{
+			Year:         w.year,
+			Cutoff:       w.cutoff,
+			Through:      true,
+			WarmUp:       marginrating.WarmUpSeasonV2,
+			MaxGameRows:  marginDonorRowBound,
+			KickoffFloor: marginKickoffFloor,
+			Field:        w.teamIDs,
+		})
+		return err
 	}, opts)
 	if err != nil {
 		return nil, err
-	}
-
-	prior, err := marginrating.Prepare(w.year, marginrating.WarmUpSeasonV2, history)
-	if err != nil {
-		return nil, fmt.Errorf("prepared prior: %w", err)
-	}
-	field := make([]marginrating.FieldTeam, 0, len(w.teamIDs))
-	for _, id := range w.teamIDs {
-		if !current.Membership.FBS(w.year, id) {
-			return nil, fmt.Errorf("published FBS team %d no longer has FBS membership for %d", id, w.year)
-		}
-		field = append(field, marginrating.FieldTeam{ID: id})
-	}
-	rating, err := marginrating.ComputeWithPriorThrough(prior, field, w.cutoff, current)
-	if err != nil {
-		return nil, fmt.Errorf("candidate solve: %w", err)
 	}
 
 	rows := make([]database.FBSMarginRatingSnapshot, 0, len(rating.Field))

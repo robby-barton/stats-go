@@ -1,5 +1,5 @@
 // Package load is the persistence edge of the marginrating package: it loads
-// the bounded donor inputs (per-season FBS membership and donor game rows)
+// the bounded donor inputs (per-season division membership and donor game rows)
 // that a margin-strength computation consumes. It is shared by the research
 // comparison CLI and the opt-in live scheduled snapshot so the membership,
 // score, sport, phase, and bound predicates exist exactly once.
@@ -20,6 +20,39 @@ import (
 	"github.com/robby-barton/stats-go/internal/marginrating"
 	"github.com/robby-barton/stats-go/internal/sport"
 )
+
+// Division selects the donor division scope of a margin-rating input: the
+// donor SQL contract's membership join runs against the selected division's
+// team_seasons flag in each donor game's own season, and nothing else
+// changes. The zero value is the incumbent FBS scope, so every existing
+// caller (and every persisted series) keeps its exact behavior without
+// stating a scope.
+type Division uint8
+
+const (
+	// DivisionFBS is the zero value and the incumbent donor scope: both
+	// donor endpoints were FBS members (team_seasons.fbs <> 0) in the
+	// donor game's own season. The version-1 and version-2 series use it,
+	// as does every existing caller.
+	DivisionFBS Division = iota
+
+	// DivisionFCS scopes both donor endpoints to the FCS field
+	// (team_seasons.fbs = 0) in the donor game's own season. There are no
+	// cross-division donor rows: an FBS-vs-FCS game has one endpoint
+	// outside the division and is excluded. The scope is per season, so a
+	// team's FBS seasons never donate into an FCS chain and vice versa;
+	// there is no cross-division prior carryover.
+	DivisionFCS
+)
+
+// predicate returns the SQL membership condition of the scope, applied to
+// team_seasons rows already narrowed to the donor game's own season.
+func (d Division) predicate() string {
+	if d == DivisionFCS {
+		return "fbs = 0"
+	}
+	return "fbs <> 0"
+}
 
 // Donor kickoff floors. They are pinned instants, immutable by convention
 // (matched by the loader's pinned-boundary convention elsewhere), so results
@@ -58,13 +91,15 @@ type Input struct {
 // Donor SQL contract (shared by every loader below): sport-filtered football
 // games with no retries, no preseason (phase 0 regular or 1 postseason),
 // non-negative, unequal scores, joined through team_seasons on
-// (team_id, year, sport) so both sides were FBS members in the game's own
+// (team_id, year, sport) so both sides were members of the loader's division
+// scope (FBS for every existing series; see Division) in the game's own
 // season. Membership is read from the same table; team_week_results is never
 // an input. Every computation inside marginrating further filters rows to
 // its own historical event time and re-validates shape.
 
-// PriorInput loads the cold prior input for one target year: per-season FBS
-// membership for [warmUp, year] and per-season donor game rows for
+// PriorInput loads the cold prior input for one target year: per-season
+// division membership (the incumbent FBS scope) for [warmUp, year] and
+// per-season donor game rows for
 // [warmUp, year-1]. Rows are bounded to kickoffs strictly before the prior
 // chain's latest event time, marginrating.PriorCutoff(year-1) — never to a
 // window cutoff. That bound is cutoff-independent by construction, so an
@@ -92,9 +127,20 @@ func PriorInput(tx *gorm.DB, warmUp, year int64, maxGameRows int) (Input, error)
 // bounded by the caller's kickoff floor instead of the version-1
 // modern-times floor. The version-2 series passes the pinned 1900 floor so
 // dated games from the 1935 warm-up onward donate; a zero floor is refused
-// (it would admit zero/sentinel start times). Everything else — membership,
-// sport/phase/score predicates, ordering, fail-closed bound — is identical.
+// (it would admit zero/sentinel start times). Everything else — membership
+// (the incumbent FBS scope), sport/phase/score predicates, ordering,
+// fail-closed bound — is identical.
 func PriorInputScoped(tx *gorm.DB, warmUp, year int64, maxGameRows int, kickoffFloor time.Time) (Input, error) {
+	return priorInputDivision(tx, warmUp, year, maxGameRows, kickoffFloor, DivisionFBS)
+}
+
+// priorInputDivision is the shared cold-prior loader; division selects the
+// membership scope of both donor endpoints (see Division). Every public
+// wrapper pins its own scope explicitly, so the FCS scope exists only on
+// callers that state it.
+func priorInputDivision(
+	tx *gorm.DB, warmUp, year int64, maxGameRows int, kickoffFloor time.Time, division Division,
+) (Input, error) {
 	if kickoffFloor.IsZero() {
 		return Input{}, fmt.Errorf("donor history: kickoff floor must not be zero")
 	}
@@ -118,7 +164,7 @@ func PriorInputScoped(tx *gorm.DB, warmUp, year int64, maxGameRows int, kickoffF
 	}
 	if err := tx.Table("team_seasons").
 		Select("team_id, year").
-		Where("sport = ? and fbs <> 0 and year between ? and ?", sport.Football, warmUp, year).
+		Where("sport = ? and "+division.predicate()+" and year between ? and ?", sport.Football, warmUp, year).
 		Scan(&membershipRows).Error; err != nil {
 		return Input{}, fmt.Errorf("donor history: membership: %w", err)
 	}
@@ -131,7 +177,7 @@ func PriorInputScoped(tx *gorm.DB, warmUp, year int64, maxGameRows int, kickoffF
 	}
 
 	games, err := donorGames(tx, warmUp, year-1, marginrating.PriorCutoff(year-1), maxGameRows, false,
-		kickoffFloor)
+		kickoffFloor, division)
 	if err != nil {
 		return Input{}, err
 	}
@@ -144,12 +190,13 @@ func PriorInputScoped(tx *gorm.DB, warmUp, year int64, maxGameRows int, kickoffF
 
 // WindowGames loads the narrow same-season donor rows for one window:
 // season year only, kickoffs strictly before the window cutoff (the pilot
-// convention of the comparison CLI). budget is the per-window donor row
-// bound left after the year's prior input (maxGameRows minus its consumed
-// rows); exceeding it fails closed, so the combined prior-plus-window read
-// of any single window stays within the original total per-window bound.
+// convention of the comparison CLI), under the incumbent FBS division scope.
+// budget is the per-window donor row bound left after the year's prior input
+// (maxGameRows minus its consumed rows); exceeding it fails closed, so the
+// combined prior-plus-window read of any single window stays within the
+// original total per-window bound.
 func WindowGames(tx *gorm.DB, year int64, cutoff time.Time, budget int) ([]marginrating.Game, error) {
-	return donorGames(tx, year, year, cutoff, budget, false, ModernKickoffFloor)
+	return donorGames(tx, year, year, cutoff, budget, false, ModernKickoffFloor, DivisionFBS)
 }
 
 // WindowGamesScoped behaves exactly like WindowGames except the donor rows
@@ -157,7 +204,7 @@ func WindowGames(tx *gorm.DB, year int64, cutoff time.Time, budget int) ([]margi
 func WindowGamesScoped(tx *gorm.DB, year int64, cutoff time.Time, budget int,
 	kickoffFloor time.Time,
 ) ([]marginrating.Game, error) {
-	return donorGames(tx, year, year, cutoff, budget, false, kickoffFloor)
+	return donorGames(tx, year, year, cutoff, budget, false, kickoffFloor, DivisionFBS)
 }
 
 // WindowGamesThrough behaves exactly like WindowGames except the cutoff is
@@ -173,7 +220,7 @@ func WindowGamesScoped(tx *gorm.DB, year int64, cutoff time.Time, budget int,
 // unchanged for every historical cutoff, and the solve's recency clock is
 // the same cutoff either way (a boundary game's age is zero).
 func WindowGamesThrough(tx *gorm.DB, year int64, cutoff time.Time, budget int) ([]marginrating.Game, error) {
-	return donorGames(tx, year, year, cutoff, budget, true, ModernKickoffFloor)
+	return donorGames(tx, year, year, cutoff, budget, true, ModernKickoffFloor, DivisionFBS)
 }
 
 // WindowGamesThroughScoped behaves exactly like WindowGamesThrough except the
@@ -181,15 +228,16 @@ func WindowGamesThrough(tx *gorm.DB, year int64, cutoff time.Time, budget int) (
 func WindowGamesThroughScoped(tx *gorm.DB, year int64, cutoff time.Time, budget int,
 	kickoffFloor time.Time,
 ) ([]marginrating.Game, error) {
-	return donorGames(tx, year, year, cutoff, budget, true, kickoffFloor)
+	return donorGames(tx, year, year, cutoff, budget, true, kickoffFloor, DivisionFBS)
 }
 
 // donorGames loads donor rows for seasons [firstYear, lastYear] through the
 // cutoff. through selects the inclusive comparison for the live
 // latest-kickoff cohort; every historical path passes false and keeps the
-// strict pilot convention.
+// strict pilot convention. division selects the membership scope of both
+// donor endpoints (see Division).
 func donorGames(tx *gorm.DB, firstYear, lastYear int64, cutoff time.Time, budget int, through bool,
-	kickoffFloor time.Time,
+	kickoffFloor time.Time, division Division,
 ) ([]marginrating.Game, error) {
 	if kickoffFloor.IsZero() {
 		return nil, fmt.Errorf("donor history: kickoff floor must not be zero")
@@ -206,9 +254,9 @@ func donorGames(tx *gorm.DB, firstYear, lastYear int64, cutoff time.Time, budget
 		Select("games.game_id, games.season, games.start_time, games.home_id, "+
 			"games.home_score, games.away_id, games.away_score, games.neutral").
 		Joins("join team_seasons th on th.team_id = games.home_id and th.year = games.season "+
-			"and th.sport = games.sport and th.fbs <> 0").
+			"and th.sport = games.sport and th."+division.predicate()).
 		Joins("join team_seasons ta on ta.team_id = games.away_id and ta.year = games.season "+
-			"and ta.sport = games.sport and ta.fbs <> 0").
+			"and ta.sport = games.sport and ta."+division.predicate()).
 		Where("games.sport = ?", sport.Football).
 		Where("games.retry = 0").
 		Where("games.postseason in (?)", []int64{0, 1}).

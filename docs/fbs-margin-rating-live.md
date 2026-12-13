@@ -22,7 +22,13 @@ solve path, and the persistence below.
   **Nothing reads `fbs_margin_rating_snapshots` (or the retired version-1
   table) to compute anything.** stats-web
   keeps reading `team_week_results` exactly as before. The table is a
-  research snapshot for later evaluation, not an input.
+  research snapshot for later evaluation, not an input. The one opt-in
+  exception to "not wired into any ranking" is the ranker CLI's pure
+  preview (`ranker ncaaf --margin-rating`): it *recomputes* the rating
+  from stored game data on demand (it never reads the snapshot tables),
+  substitutes it for the composite's 40% strength slot, and prints the
+  result without saving anything or touching the scheduled worker, the
+  published default, or stats-web.
 - **Historical windows:** the separate one-shot
   [`margin-rating-backfill`](fbs-margin-rating-backfill.md) command fills
   already-published windows fill-only; it is not part of `ranking --all` or
