@@ -83,8 +83,10 @@ cmd/ranker   → config, database, ranking, ranking/load, sport
 cmd/updater  → config, database, logger, updater, espn
 cmd/migrate  → database
 cmd/ncaaf-replay → config, database, ncaafreplay, ranking/load
+cmd/ncaaf-rating-compare → config, database, marginrating, ncaafreplay, ranking, ranking/load, sport
 
 ncaafreplay  → database, ranking, ranking/load, sport
+marginrating → (leaf: gonum only; no internal dependencies)
 updater      → database, espn, game, ranking, ranking/load, sport, team, updater/fbsprior
 game         → espn
 team         → espn
@@ -115,6 +117,20 @@ inputs. Both read paths share ranking predicates, but the replay loads its
 own data and snapshots older history separately. Capture runs in a verified
 read-only PostgreSQL transaction; the replay is evaluated after rollback.
 See [the replay guide](docs/ncaaf-readonly-replay.md) for scope and fixtures.
+
+### FBS Margin-Strength Rating Comparison (research only)
+
+`cmd/ncaaf-rating-compare` is a developer research tool, not an updater or
+ranking dependency. Over explicitly listed replay-manifest windows it
+computes a deterministic FBS margin-strength rating
+(`internal/marginrating`, pure math, recursive previous-season end-rating
+priors from the documented 2004 warm-up) and compares it with the incumbent
+unblended raw SRS/SRS rank from the production ranker over the same resolved
+window. Reads run inside the same verified read-only, always-rollback
+transaction as the replay tool; there are no writes, schema changes, or
+matchup outputs, and the comparison is not forecast validation.
+See [the margin-rating doc](docs/ncaaf-margin-rating.md) for the model,
+input semantics, and caveats.
 
 ### Updater Struct
 
