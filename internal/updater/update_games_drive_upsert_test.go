@@ -321,7 +321,7 @@ func TestDriveUpsert_ConflictSetCoversAllModelColumns(t *testing.T) {
 		}
 		seen[name] = true
 		switch name {
-		case "drives":
+		case legacyDrivesColumn:
 			t.Error("legacy drives column must never be in the conflict set")
 		case "offensive_drives_v1":
 			expr, ok := assignment.Value.(clause.Expr)
@@ -333,7 +333,7 @@ func TestDriveUpsert_ConflictSetCoversAllModelColumns(t *testing.T) {
 		}
 	}
 	for _, field := range sch.Fields {
-		if field.PrimaryKey || field.DBName == "drives" {
+		if field.PrimaryKey || field.DBName == legacyDrivesColumn {
 			continue // drives is deliberately never in the conflict set
 		}
 		if !seen[field.DBName] {
@@ -352,7 +352,7 @@ func TestAdditiveSchema_DriveColumnOnPopulatedLegacyData(t *testing.T) {
 
 	seeded := map[string]any{
 		"game_id": driveUpsertGameID, "team_id": int64(1), "score": int64(28),
-		"drives": int64(11), "first_downs": int64(9),
+		legacyDrivesColumn: int64(11), "first_downs": int64(9),
 	}
 	if err := db.Table("team_game_stats").Create(&seeded).Error; err != nil {
 		t.Fatalf("seed legacy row: %v", err)

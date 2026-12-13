@@ -275,7 +275,10 @@ func puntStatsToDB(in []game.PuntStats) []database.PuntStats {
 	return out
 }
 
-const gameIDColumn = "game_id"
+const (
+	gameIDColumn       = "game_id"
+	legacyDrivesColumn = "drives"
+)
 
 // gameConflictGuard is the write-side predicate that keeps a game_id from
 // crossing sports. games.game_id is globally unique and the dependent stat
@@ -439,7 +442,7 @@ func teamStatsConflictSet(tx *gorm.DB) (clause.Set, error) {
 			continue
 		}
 		switch field.DBName {
-		case "drives":
+		case legacyDrivesColumn:
 			continue // legacy heuristic count survives every upsert
 		case "offensive_drives_v1":
 			set = append(set, clause.Assignment{
