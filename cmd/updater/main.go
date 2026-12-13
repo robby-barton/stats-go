@@ -179,6 +179,136 @@ type sportSchedule struct {
 	NewSeasonCron string // season initialization
 }
 
+// ncaawScheduleName is the women's basketball schedule label; the schedule
+// keys several women's-only behaviors off it.
+const ncaawScheduleName = "ncaaw"
+
+// rankingRunner runs one scheduled ranking update and reports whether to
+// trigger a deploy. Football and men's basketball deploy on any successful
+// update; women's basketball deploys only after publishing a snapshot.
+type rankingRunner func() (published bool, err error)
+
+// defaultRankingRunner returns the production ranking runner for the
+// schedule: the women's latest-snapshot publication, the opt-in football
+// prior blend, or the baseline recent rankings — the exact switch the
+// worker has always performed.
+func (ss sportSchedule) defaultRankingRunner(u *updater.Updater, fbsPriorEnabled bool) rankingRunner {
+	womens := ss.Name == ncaawScheduleName
+	return func() (bool, error) {
+		switch {
+		case womens:
+			return u.UpdateScheduledNCAAWRankings()
+		case fbsPriorEnabled:
+			err := u.UpdateRecentRankingsWithPrior()
+			return err == nil, err
+		default:
+			err := u.UpdateRecentRankings()
+			return err == nil, err
+		}
+	}
+}
+
+// runRankingOnce is one ranking-worker wake: run the ranking, alert on
+// failure, and trigger the coalesced deploy only when a new snapshot was
+// published. A no-op or not-yet-ready publication (published=false, nil
+// error) is a success that must not deploy.
+func (ss sportSchedule) runRankingOnce(
+	runRanking rankingRunner,
+	d *deployer,
+	al *alerter,
+	log *zap.SugaredLogger,
+) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("%s panic caught: %s", ss.Name, r)
+		}
+	}()
+
+	published, updateErr := runRanking()
+	if updateErr != nil {
+		log.Error(updateErr)
+		al.failure(ss.Name+" ranking", updateErr)
+		return
+	}
+	al.success(ss.Name + " ranking")
+	if published {
+		log.Infof("%s rankings updated", ss.Name)
+		d.Trigger()
+	}
+}
+
+// pollGames is one games-poll tick: import the current week, log and alert
+// on the result, and request a ranking when games were processed.
+func (ss sportSchedule) pollGames(
+	ctx context.Context,
+	u *updater.Updater,
+	al *alerter,
+	log *zap.SugaredLogger,
+	requestRanking func(),
+) {
+	result, err := u.UpdateCurrentWeek(ctx)
+	if err != nil {
+		log.Error(err)
+		al.failure(ss.Name+" games", err)
+		return
+	}
+	al.success(ss.Name + " games")
+	log.Infof("%s: added %d games: %v", ss.Name, len(result.Processed), result.Processed)
+	if len(result.Failed) > 0 {
+		log.Errorf("%s: failed to fetch %d games (marked for retry): %v",
+			ss.Name, len(result.Failed), result.FailedIDs())
+	}
+	if len(result.Skipped) > 0 {
+		log.Warnf("%s: protected %d games from reimport (not fetched, no retry): %v",
+			ss.Name, len(result.Skipped), result.SkippedIDs())
+	}
+	if len(result.Processed) > 0 {
+		requestRanking()
+	}
+}
+
+// requestRankingFunc returns the games-poll's wake callback. Women's polls
+// must never block on the worker (a large slate can outlast a tick), so a
+// pending wake is coalesced instead; the other sports keep the historical
+// blocking send.
+func (ss sportSchedule) requestRankingFunc(update chan<- bool) func() {
+	if ss.Name != ncaawScheduleName {
+		return func() { update <- true }
+	}
+	return func() {
+		select {
+		case update <- true:
+		default:
+		}
+	}
+}
+
+// runRankingWorker is the ranking worker loop: it runs one ranking wake at a
+// time until ctx is canceled and must be joined before shutting down the
+// deploy coalescer.
+func (ss sportSchedule) runRankingWorker(
+	ctx context.Context,
+	update <-chan bool,
+	runRanking rankingRunner,
+	d *deployer,
+	al *alerter,
+	log *zap.SugaredLogger,
+	wg *sync.WaitGroup,
+) {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-update:
+				ss.runRankingOnce(runRanking, d, al, log)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
 // registerJobs adds the three cron jobs for a sport to the scheduler and starts
 // the ranking worker. The worker runs until ctx is canceled and must be joined
 // before shutting down the deploy coalescer.
@@ -193,66 +323,14 @@ func (ss sportSchedule) registerJobs(
 	fbsPriorEnabled bool,
 ) {
 	update := make(chan bool, 1)
-	womens := ss.Name == "ncaaw"
-	requestRanking := func() {
-		if womens {
-			// A pending wake will already see all the games just written.
-			select {
-			case update <- true:
-			default:
-			}
-			return
-		}
-		update <- true
-	}
+	requestRanking := ss.requestRankingFunc(update)
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-update:
-				func() {
-					defer func() {
-						if r := recover(); r != nil {
-							log.Errorf("%s panic caught: %s", ss.Name, r)
-						}
-					}()
-
-					// The early-season prior is read fresh from its stored
-					// row on every enabled football run, so a row frozen
-					// after startup is usable without a restart.
-					var updateErr error
-					published := true
-					switch {
-					case womens:
-						published, updateErr = u.UpdateScheduledNCAAWRankings()
-					case fbsPriorEnabled:
-						updateErr = u.UpdateRecentRankingsWithPrior()
-					default:
-						updateErr = u.UpdateRecentRankings()
-					}
-					if updateErr != nil {
-						log.Error(updateErr)
-						al.failure(ss.Name+" ranking", updateErr)
-						return
-					}
-					al.success(ss.Name + " ranking")
-					if published {
-						log.Infof("%s rankings updated", ss.Name)
-						d.Trigger()
-					}
-				}()
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	ss.runRankingWorker(ctx, update, ss.defaultRankingRunner(u, fbsPriorEnabled), d, al, log, wg)
 
 	// A large women's slate can outlast a tick. Let the next tick catch up
 	// rather than running two imports for the same sport at once.
 	var gameOptions []gocron.JobOption
-	if womens {
+	if ss.Name == ncaawScheduleName {
 		gameOptions = append(gameOptions, gocron.WithSingletonMode(gocron.LimitModeReschedule))
 	}
 	if _, err := s.NewJob(gocron.CronJob(ss.GamesCron, false), gocron.NewTask(func() {
@@ -262,25 +340,7 @@ func (ss sportSchedule) registerJobs(
 			}
 		}()
 
-		result, err := u.UpdateCurrentWeek(ctx)
-		if err != nil {
-			log.Error(err)
-			al.failure(ss.Name+" games", err)
-		} else {
-			al.success(ss.Name + " games")
-			log.Infof("%s: added %d games: %v", ss.Name, len(result.Processed), result.Processed)
-			if len(result.Failed) > 0 {
-				log.Errorf("%s: failed to fetch %d games (marked for retry): %v",
-					ss.Name, len(result.Failed), result.FailedIDs())
-			}
-			if len(result.Skipped) > 0 {
-				log.Warnf("%s: protected %d games from reimport (not fetched, no retry): %v",
-					ss.Name, len(result.Skipped), result.SkippedIDs())
-			}
-			if len(result.Processed) > 0 {
-				requestRanking()
-			}
-		}
+		ss.pollGames(ctx, u, al, log, requestRanking)
 	}), gameOptions...); err != nil {
 		panic(err)
 	}
@@ -315,7 +375,7 @@ func (ss sportSchedule) registerJobs(
 
 		var addedSeasons int
 		var err error
-		if womens {
+		if ss.Name == ncaawScheduleName {
 			addedSeasons, err = u.InitializeScheduledNCAAWSeason(ctx)
 		} else {
 			addedSeasons, err = u.UpdateTeamSeasons(ctx, false)
@@ -411,7 +471,7 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 	if ncaawPolling {
 		sports = append(sports, scheduledSport{
 			schedule: sportSchedule{
-				Name:          "ncaaw",
+				Name:          ncaawScheduleName,
 				GamesCron:     "CRON_TZ=America/New_York 2-59/5 * * 1-4,11-12 *",
 				TeamInfoCron:  "CRON_TZ=America/New_York 0 6 * 1-4,11-12 0",
 				NewSeasonCron: "CRON_TZ=America/New_York 0 7 1-14 11 *",
@@ -478,14 +538,13 @@ func scheduleCommand(
 					return err
 				}
 			}
-			if ncaawPolling {
-				log.Info("ncaaw polling enabled: women's basketball scheduled jobs registered")
-			}
-
 			end := make(chan os.Signal, 1)
 			signal.Notify(end, syscall.SIGINT, syscall.SIGTERM)
 			defer signal.Stop(end)
 			s.Start()
+			if ncaawPolling {
+				log.Info("ncaaw polling enabled: women's basketball scheduled jobs registered")
+			}
 			<-end
 			// Cancel the process context before shutting down the scheduler so
 			// in-flight ESPN requests, retries, and rate-limit sleeps are

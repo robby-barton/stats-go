@@ -33,17 +33,7 @@ func run() int {
 	sqlDB, _ := db.DB()
 	defer sqlDB.Close()
 
-	rootCmd := &cobra.Command{
-		Use:   "ranker",
-		Short: "College sports computer ranking calculator",
-	}
-	rootCmd.SilenceUsage = true
-
-	ncaafCmd := sportRankCmd(db, "ncaaf", true)
-	ncaamCmd := sportRankCmd(db, "ncaam", false)
-	ncaawCmd := sportRankCmd(db, "ncaaw", false)
-
-	rootCmd.AddCommand(ncaafCmd, ncaamCmd, ncaawCmd)
+	rootCmd := rootCommand(db)
 
 	// Cobra prints the error itself (SilenceErrors is not set), so just map
 	// failures to a non-zero exit status for cron/deploy scripts.
@@ -51,6 +41,23 @@ func run() int {
 		return 1
 	}
 	return 0
+}
+
+// rootCommand wires the full ranker CLI onto the given database, so tests
+// can exercise the real command surface against a seeded SQLite DB.
+func rootCommand(db *gorm.DB) *cobra.Command {
+	rootCmd := &cobra.Command{
+		Use:   "ranker",
+		Short: "College sports computer ranking calculator",
+	}
+	rootCmd.SilenceUsage = true
+
+	rootCmd.AddCommand(
+		sportRankCmd(db, "ncaaf", true),
+		sportRankCmd(db, "ncaam", false),
+		sportRankCmd(db, "ncaaw", false),
+	)
+	return rootCmd
 }
 
 func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
