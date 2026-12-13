@@ -16,10 +16,15 @@ solve path, and the persistence below.
 - **Wired:** the scheduled football ranking worker (`updater schedule`),
   whether or not `--fbs-early-season-prior` is enabled.
 - **Not wired:** the ranking algorithm, the published SRS/composite numbers,
-  one-shot commands (`ranking`, `backfill`), basketball, stats-web, and any
-  historical backfill. **Nothing reads `fbs_margin_week_ratings` to compute
-  anything.** stats-web keeps reading `team_week_results` exactly as before.
-  The table is a research snapshot for later evaluation, not an input.
+  one-shot commands (`ranking`, `backfill`), basketball, stats-web.
+  **Nothing reads `fbs_margin_week_ratings` to compute anything.** stats-web
+  keeps reading `team_week_results` exactly as before. The table is a
+  research snapshot for later evaluation, not an input.
+- **Historical windows:** the separate one-shot
+  [`margin-rating-backfill`](fbs-margin-rating-backfill.md) command fills
+  already-published windows fill-only; it is not part of `ranking --all` or
+  the schedule, never touches the live-owned latest window, and never
+  overwrites a stored snapshot.
 
 ## The table
 

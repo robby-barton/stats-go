@@ -7,6 +7,7 @@ package load
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -74,6 +75,65 @@ type Window struct {
 	StartTime time.Time
 	// ResolvedWeek is the resolved Input.Week.
 	ResolvedWeek int64
+}
+
+// FBSField returns the sorted FBS team IDs of one season: the exact
+// team_names ⋈ team_seasons production field loadTeams ranks, filtered
+// through the shared FBSIDs predicate. It exists for callers that need the
+// canonical same-season FBS field without loading a full ranking input (the
+// margin-rating backfill rates exactly this field), so the division join
+// exists once and cannot drift from production resolution.
+func FBSField(db *gorm.DB, sp sport.Sport, year int64) ([]int64, error) {
+	if db == nil {
+		return nil, errors.New("load: nil DB")
+	}
+	if err := sp.Validate(); err != nil {
+		return nil, err
+	}
+	teams, err := loadTeamRows(teamQuery(db, sp, year))
+	if err != nil {
+		return nil, err
+	}
+	ids := FBSIDs(teams)
+	slices.Sort(ids)
+	return ids, nil
+}
+
+// RegularWeekAnchor resolves the production cutoff of one explicit regular
+// week without loading the full ranking input. It runs exactly the
+// explicit-week anchor query of resolve() for the non-women's sports — same
+// predicate (including the deliberate absence of a retry filter), same
+// earliest-kickoff ordering — and derives the cutoff with the same
+// weekCutoff function, so an exact anchor here is the same anchor and cutoff
+// InputWindow would resolve for the week. It reports false when the week has
+// no stored regular-season game: resolve() would then fall back to the
+// latest window, and the caller must treat the week as having no exact
+// anchor instead of guessing a cutoff. Women's basketball has its own
+// explicit-week semantics and is refused.
+func RegularWeekAnchor(db *gorm.DB, sp sport.Sport, year, week int64) (time.Time, bool, error) {
+	if db == nil {
+		return time.Time{}, false, errors.New("load: nil DB")
+	}
+	if err := sp.Validate(); err != nil {
+		return time.Time{}, false, err
+	}
+	if sp == sport.WomensBasketball {
+		return time.Time{}, false, errors.New(
+			"load: regular week anchor is not defined for women's basketball")
+	}
+	if week <= 0 {
+		return time.Time{}, false, fmt.Errorf("load: regular week anchor needs a positive week, got %d", week)
+	}
+	var game database.Game
+	q := db.Where("sport = ? and season = ? and week = ? and postseason = 0", sp, year, week).
+		Order("start_time asc")
+	if err := q.Limit(1).Find(&game).Error; err != nil {
+		return time.Time{}, false, err
+	}
+	if game == (database.Game{}) {
+		return time.Time{}, false, nil
+	}
+	return weekCutoff(sp, game.StartTime), true, nil
 }
 
 // Input resolves the ranking window and loads the teams and games the

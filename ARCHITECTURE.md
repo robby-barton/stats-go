@@ -233,6 +233,21 @@ fails closed/skips. Nothing reads the table to compute any ranking, and
 stats-web is untouched. See docs/fbs-margin-rating-live.md for the contract,
 deployment/rollback, and limitations.
 
+The historical windows are filled by the separate one-shot
+`updater ncaaf margin-rating-backfill` command (dry run by default,
+`--apply` to write): it enumerates the published FBS window keys from
+team_week_results, resolves each window's cutoff with the production
+historical resolution (exact ESPN week anchors, strict) or the documented
+previous-week inherited kickoff (inclusive), rates the canonical same-season
+FBS field with the identical model and prior chain, and inserts only into
+windows without stored rows — under the shared publication lock, in bounded
+per-season transactions, with the live-owned key and stored-row existence
+rechecked inside the lock. Fill-only, football-only, never part of
+`ranking --all`; the plan and computation read from one read-only
+repeatable-read snapshot on PostgreSQL. See
+docs/fbs-margin-rating-backfill.md for the eligibility rules, flag syntax,
+expected cutoffs, and safe recovery.
+
 ### Ranker Struct
 
 ```go

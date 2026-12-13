@@ -737,6 +737,12 @@ func sportCommand(
 
 	cmd.AddCommand(gamesCmd, rankingCmd, teamsCmd, seasonCmd, backfillCmd)
 
+	// The historical FBS margin-rating backfill is football-only, dry run by
+	// default, and never part of the ranking command.
+	if sport == espn.CollegeFootball {
+		cmd.AddCommand(marginRatingBackfillCommand(u))
+	}
+
 	return cmd, nil
 }
 
