@@ -269,7 +269,7 @@ func TestPrepareFailsClosedOnMissingPriorHistory(t *testing.T) {
 		Games:      map[int64][]Game{target: {}},
 	}
 	if _, err := Prepare(target, 2021, world); err == nil ||
-		!strings.Contains(err.Error(), "missing or empty FBS membership") {
+		!strings.Contains(err.Error(), "missing or empty division membership") {
 		t.Fatalf("missing prior-season membership must fail closed, got %v", err)
 	}
 	// An entry with an empty membership map also fails closed.
@@ -278,7 +278,7 @@ func TestPrepareFailsClosedOnMissingPriorHistory(t *testing.T) {
 		Games:      map[int64][]Game{2021: {}, 2022: {}, 2023: {}, 2024: {}},
 	}
 	if _, err := Prepare(target, 2021, empty); err == nil ||
-		!strings.Contains(err.Error(), "missing or empty FBS membership") {
+		!strings.Contains(err.Error(), "missing or empty division membership") {
 		t.Fatalf("empty prior-season membership must fail closed, got %v", err)
 	}
 	// The warm-up chain needs game history entries too.

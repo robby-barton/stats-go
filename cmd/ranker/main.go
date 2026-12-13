@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -64,7 +63,7 @@ func rootCommand(db *gorm.DB) *cobra.Command {
 func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 	var year, week int64
 	var top int
-	var fcs, rating, fbsMargin bool
+	var fcs, rating, marginRating bool
 
 	var use, short string
 	switch sport {
@@ -84,13 +83,10 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if fbsMargin && fcs {
-				return errors.New("--fbs-margin-rating rates the exact FBS field and cannot be combined with --fcs")
-			}
 
 			opts := load.Options{DB: db, Sport: sp, Year: year, Week: week, Fcs: fcs}
 			var in ranking.Input
-			if fbsMargin {
+			if marginRating {
 				in, err = loadMarginInput(opts)
 			} else {
 				in, err = load.Input(opts)
@@ -132,10 +128,12 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 	if hasFCS {
 		cmd.Flags().BoolVarP(&fcs, "fcs", "f", false, "rank FCS")
 		// The margin-strength preview is football-only like the FCS switch:
-		// its rated field is the exact FBS set, so it cannot coexist with
-		// --fcs and does not exist for the basketball commands.
-		cmd.Flags().BoolVar(&fbsMargin, "fbs-margin-rating", false,
-			"substitute FBS margin-strength points for the composite's 40% strength slot")
+		// with --fcs it rates the exact FCS field from the FCS-only donor
+		// history, and by default it rates the exact FBS field. It does not
+		// exist for the basketball commands (they have no division split).
+		cmd.Flags().BoolVar(&marginRating, "margin-rating", false,
+			"substitute division margin-strength points for the composite's 40% strength slot "+
+				"(FBS by default, FCS with --fcs; pure preview)")
 	}
 
 	return cmd

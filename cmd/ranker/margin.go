@@ -1,11 +1,14 @@
-// The opt-in FBS margin-strength preview: `ncaaf --fbs-margin-rating`
-// substitutes the deployed version-2 margin-strength rating for the
-// composite's 40% strength slot. It recomputes the rating on demand from
-// stored game data through the shared window helper — exactly the solve the
-// live shadow snapshot runs, in one read-only database snapshot — and never
-// reads or writes the snapshot tables, never persists anything, and never
-// changes the incumbent (flags-off) path. Every refusal here is fail-closed:
-// an unrelated window never silently produces a differently-scoped preview.
+// The opt-in margin-strength preview: `ncaaf --margin-rating` substitutes a
+// margin-strength rating for the composite's 40% strength slot — the exact
+// deployed version-2 FBS rating by default, and, with --fcs, the same
+// formula run separately over the FCS field and its own division-only donor
+// history (a pure preview, never a persisted series). It recomputes the
+// rating on demand from stored game data through the shared window helper —
+// exactly the solve the live FBS shadow snapshot runs, in one read-only
+// database snapshot — and never reads or writes the snapshot tables, never
+// persists anything, and never changes the incumbent (flags-off) path. Every
+// refusal here is fail-closed: an unrelated window never silently produces a
+// differently-scoped preview.
 package main
 
 import (
@@ -22,16 +25,40 @@ import (
 	"github.com/robby-barton/stats-go/internal/ranking/load"
 )
 
-// marginModelVersion pins the preview to the deployed version-2 series. It
-// matches the shadow snapshot's model version (internal/updater).
-const marginModelVersion = "fbs-margin-week-rating/2"
+// Margin preview model labels. The FBS label pins the preview to the
+// deployed version-2 series and matches the shadow snapshot's model version
+// (internal/updater). The FCS label names the preview-only FCS series — the
+// same solver and constants over the FCS division pool with the 2004 warm-up
+// — which is computed on demand and never persisted anywhere.
+const (
+	fbsMarginModelVersion = "fbs-margin-week-rating/2"
+	fcsMarginModelVersion = "fcs-margin-week-rating/1"
+)
+
+// marginDivision returns the output label of the previewed division.
+func marginDivision(fcs bool) string {
+	if fcs {
+		return "FCS"
+	}
+	return "FBS"
+}
+
+// marginModel returns the preview's model label and its pinned warm-up
+// season for the division being ranked.
+func marginModel(fcs bool) (string, int64) {
+	if fcs {
+		return fcsMarginModelVersion, marginrating.WarmUpSeason
+	}
+	return fbsMarginModelVersion, marginrating.WarmUpSeasonV2
+}
 
 // marginDonorRowBound caps the donor game rows one margin computation may
 // read, mirroring the live shadow snapshot's ceiling: the version-2 prior
-// chain spans the 1935 warm-up onward, so the bound is the same 131072
-// ceiling; the prior input consumes its rows first and the same-season
-// window read gets the remainder, and the combined read fails closed if it
-// would exceed the bound.
+// chain spans the 1935 warm-up onward (the FCS preview's chain spans its
+// 2004 warm-up onward), so the bound is the same 131072 ceiling; the prior
+// input consumes its rows first and the same-season window read gets the
+// remainder, and the combined read fails closed if it would exceed the
+// bound.
 const marginDonorRowBound = 131072
 
 // loadMarginInput reads ranking inputs, the cutoff anchor, and margin donors
@@ -57,7 +84,7 @@ func loadMarginInput(opts load.Options) (ranking.Input, error) {
 			return err
 		}
 		in.Strength = points
-		in.StrengthSource = marginModelVersion
+		in.StrengthSource, _ = marginModel(in.Fcs)
 		in.Backfill = nil
 		input = in
 		return nil
@@ -68,8 +95,12 @@ func loadMarginInput(opts load.Options) (ranking.Input, error) {
 	return input, nil
 }
 
-// loadMarginStrength computes the version-2 margin-strength points for the
-// exact FBS field the input ranks, at the input's resolved window cutoff.
+// loadMarginStrength computes the margin-strength points for the exact
+// division field the input ranks, at the input's resolved window cutoff. The
+// FBS field uses the deployed version-2 series unchanged (1935 warm-up); the
+// FCS field uses the same solver and constants over an independent FCS-only
+// donor history with the 2004 warm-up, so the first FCS preview season is
+// 2005.
 // The cutoff convention follows each window kind: an explicit regular week
 // uses the derived boundary cutoff with the strict `<` comparison (the
 // comparison/backfill convention), while a latest or final window uses the
@@ -80,10 +111,11 @@ func loadMarginInput(opts load.Options) (ranking.Input, error) {
 func loadMarginStrength(
 	tx *gorm.DB, in ranking.Input, window load.Window, requestedWeek int64,
 ) (map[int64]float64, error) {
-	if in.Year <= marginrating.WarmUpSeasonV2 {
+	_, warmUp := marginModel(in.Fcs)
+	if in.Year <= warmUp {
 		return nil, fmt.Errorf(
-			"margin strength: season %d is at or before the version-2 warm-up season %d; the first published model output is %d",
-			in.Year, marginrating.WarmUpSeasonV2, marginrating.WarmUpSeasonV2+1)
+			"margin strength: season %d is at or before the %s preview warm-up season %d; the first previewed season is %d",
+			in.Year, marginDivision(in.Fcs), warmUp, warmUp+1)
 	}
 	if !window.Found {
 		return nil, errors.New("margin strength: no persisted game resolved the ranking window")
@@ -126,21 +158,26 @@ func loadMarginStrength(
 			in.StartTime.UTC().Format(time.RFC3339))
 	}
 
-	// The rated field is exactly the FBS field the input ranks.
-	fbsIDs := load.FBSIDs(in.Teams)
-	if len(fbsIDs) == 0 {
-		return nil, errors.New("margin strength: the loaded field has no FBS teams")
+	// The rated field is exactly the division field the input ranks: the
+	// same production FBS-flag selection the ranking pipeline itself uses.
+	divisionIDs := load.DivisionIDs(in.Teams, !in.Fcs)
+	if len(divisionIDs) == 0 {
+		return nil, fmt.Errorf("margin strength: the loaded field has no %s teams", marginDivision(in.Fcs))
 	}
 
-	rating, err := marginload.ComputeWindow(tx, marginload.WindowSpec{
+	spec := marginload.WindowSpec{
 		Year:         in.Year,
 		Cutoff:       in.StartTime,
 		Through:      requestedWeek == 0,
-		WarmUp:       marginrating.WarmUpSeasonV2,
+		WarmUp:       warmUp,
 		MaxGameRows:  marginDonorRowBound,
 		KickoffFloor: marginload.HistoricKickoffFloor,
-		Field:        fbsIDs,
-	})
+		Field:        divisionIDs,
+	}
+	if in.Fcs {
+		spec.Division = marginload.DivisionFCS
+	}
+	rating, err := marginload.ComputeWindow(tx, spec)
 	if err != nil {
 		return nil, fmt.Errorf("margin strength: %w", err)
 	}

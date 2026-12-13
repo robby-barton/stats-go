@@ -185,13 +185,19 @@ table to compute any ranking. See [the live snapshot document](fbs-margin-rating
 for the write contract, activation, and limitations.
 
 Also wired, strictly opt-in and default off: `ranker ncaaf
---fbs-margin-rating` recomputes this rating on demand from stored game data
+--margin-rating` recomputes this rating on demand from stored game data
 (never from the snapshot tables) through the same shared window helper and
 substitutes it, min-max normalized over the exact FBS field, for the
 composite's 40% strength slot as a pure preview. The incumbent SRS is not
 even computed on that path; record (45%) and SOS (15%) keep their
-production weights, the flag is invalid with `--fcs`, and nothing is
-persisted. Explicit weeks keep the strict `< cutoff` convention; latest and
+production weights, and nothing is persisted. With `--fcs` the same flag
+becomes the FCS preview: the identical solver and constants run separately
+over the FCS field and an FCS-only donor pool (both endpoints FCS in the
+donor game's own season, no cross-division rows, no FBS prior carryover,
+2004 warm-up so 2005 is the first previewed season) under a preview-only
+model label (`fcs-margin-week-rating/1`) that is not a persisted series and
+is never presented as the persisted FBS v2 model. Explicit weeks keep the
+strict `< cutoff` convention; latest and
 final windows use the inclusive live convention. See
 [the live snapshot document](fbs-margin-rating-live.md) and the README's
 ranker section for the exact window gates.

@@ -230,9 +230,19 @@ func (s *ReplaySnapshot) Metadata() ReplayMetadata {
 // FBSIDs returns the FBS team IDs of an input, in input order. It is shared
 // by replay materialization and external parity tooling.
 func FBSIDs(teams []ranking.TeamInfo) []int64 {
+	return DivisionIDs(teams, true)
+}
+
+// DivisionIDs returns the team IDs of one division of an input, in input
+// order: the FBS field when fbs is true, the FCS field otherwise. It selects
+// by the production FBS flag exactly like the ranking pipeline's own division
+// filter (ranking.divisionTeams), so a caller that rates one of these fields
+// rates exactly the field the input ranks — one selection helper, no parity
+// drift. FBSIDs keeps its exact behavior.
+func DivisionIDs(teams []ranking.TeamInfo, fbs bool) []int64 {
 	ids := make([]int64, 0, len(teams))
 	for _, team := range teams {
-		if team.FBS {
+		if team.FBS == fbs {
 			ids = append(ids, team.ID)
 		}
 	}

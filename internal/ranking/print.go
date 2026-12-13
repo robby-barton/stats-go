@@ -12,8 +12,16 @@ import (
 // strengthSubtitle prints the shared strength-substitution title line. The
 // opt-in margin preview labels every table it affects so the strength model
 // (and that the numbers are margin-strength points, not SRS) is explicit.
+// The FCS preview is its own preview-only series over the FCS division pool
+// (not a persisted snapshot series like the FBS v2 model), so its line says
+// so explicitly.
 func (r *Ranker) strengthSubtitle() {
 	if r.in.Strength == nil {
+		return
+	}
+	if r.in.Fcs {
+		fmt.Printf("Strength: FCS margin-strength points (preview model %s; not persisted)\n",
+			r.in.StrengthSource)
 		return
 	}
 	fmt.Printf("Strength: FBS margin-strength points (model %s)\n", r.in.StrengthSource)

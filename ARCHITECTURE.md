@@ -241,13 +241,16 @@ any ranking, and stats-web is untouched. See docs/fbs-margin-rating-live.md
 for the contract, deployment/rollback, and limitations.
 
 The ranker CLI has a separate, strictly opt-in preview flag,
-`ncaaf --fbs-margin-rating`: it recomputes the same version-2 rating on
+`ncaaf --margin-rating`: it recomputes the same version-2 rating on
 demand from stored game data (never the snapshot tables) in one read-only
 transaction and substitutes it, min-max normalized over the exact FBS
 field, for the composite's 40% strength slot in the printed ranking only —
-pure preview, nothing saved. It is football-only, invalid with `--fcs`,
-uses the strict explicit-week / inclusive latest-window cutoff conventions,
-and refuses unresolved, wrong-season, preseason, or future-kickoff windows
+pure preview, nothing saved. It is football-only; with `--fcs` it runs the
+same formula separately for the FCS field over an FCS-only donor pool
+(2004 warm-up, first previewed season 2005) under a preview-only,
+non-persisted model label. Both paths use the strict explicit-week /
+inclusive latest-window cutoff conventions,
+and refuse unresolved, wrong-season, preseason, or future-kickoff windows
 fail-closed.
 
 The historical windows are filled by the separate one-shot

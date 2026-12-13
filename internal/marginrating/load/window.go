@@ -1,7 +1,8 @@
 // Window-level solve helper shared by the deployed v2 shadow-snapshot path
-// (internal/updater) and the ranker's opt-in FBS margin-strength preview
-// (cmd/ranker): one read-consistent transaction supplies the cold prior
-// chain and the same-season donor rows, and one solve rates the field.
+// (internal/updater) and the ranker's opt-in margin-strength preview
+// (cmd/ranker, FBS by default and the FCS field under --fcs): one
+// read-consistent transaction supplies the cold prior chain and the
+// same-season donor rows, and one solve rates the field.
 package load
 
 import (
@@ -36,9 +37,15 @@ type WindowSpec struct {
 	MaxGameRows int
 	// KickoffFloor is the caller's pinned donor kickoff floor.
 	KickoffFloor time.Time
-	// Field lists the FBS team IDs to rate (the exact same-season FBS
-	// field). Every team must have same-season FBS membership; anything
-	// else fails closed.
+	// Division selects the donor division scope: both donor endpoints and
+	// every field team must be members of this division in each row's own
+	// season (see load.Division). The zero value is the incumbent FBS
+	// scope, so the FBS series keeps its exact behavior; only the FCS
+	// preview states DivisionFCS.
+	Division Division
+	// Field lists the division team IDs to rate (the exact same-season
+	// division field). Every team must have same-season membership in the
+	// spec's division; anything else fails closed.
 	Field []int64
 }
 
@@ -54,12 +61,13 @@ func ComputeWindow(tx *gorm.DB, spec WindowSpec) (*marginrating.Rating, error) {
 		return nil, errors.New("marginrating/load: nil tx")
 	}
 
-	input, err := PriorInputScoped(tx, spec.WarmUp, spec.Year, spec.MaxGameRows, spec.KickoffFloor)
+	input, err := priorInputDivision(tx, spec.WarmUp, spec.Year, spec.MaxGameRows,
+		spec.KickoffFloor, spec.Division)
 	if err != nil {
 		return nil, fmt.Errorf("donor input: %w", err)
 	}
 	games, err := donorGames(tx, spec.Year, spec.Year, spec.Cutoff,
-		spec.MaxGameRows-input.GameRows, spec.Through, spec.KickoffFloor)
+		spec.MaxGameRows-input.GameRows, spec.Through, spec.KickoffFloor, spec.Division)
 	if err != nil {
 		return nil, fmt.Errorf("same-season donor rows: %w", err)
 	}
@@ -77,8 +85,8 @@ func ComputeWindow(tx *gorm.DB, spec WindowSpec) (*marginrating.Rating, error) {
 
 	field := make([]marginrating.FieldTeam, 0, len(spec.Field))
 	for _, id := range spec.Field {
-		if !current.Membership.FBS(spec.Year, id) {
-			return nil, fmt.Errorf("field team %d has no FBS membership for season %d", id, spec.Year)
+		if !current.Membership.Contains(spec.Year, id) {
+			return nil, fmt.Errorf("field team %d has no division membership for season %d", id, spec.Year)
 		}
 		field = append(field, marginrating.FieldTeam{ID: id})
 	}

@@ -94,8 +94,8 @@ func TestLoadPriorInputFiltersAndBounds(t *testing.T) {
 	if len(history.Membership[2023]) != 3 || len(history.Membership[2022]) != 2 {
 		t.Fatalf("membership = %d/%d, want 3/2", len(history.Membership[2023]), len(history.Membership[2022]))
 	}
-	if !history.Membership.FBS(2023, 1) || history.Membership.FBS(2023, 4) ||
-		history.Membership.FBS(2023, 9) {
+	if !history.Membership.Contains(2023, 1) || history.Membership.Contains(2023, 4) ||
+		history.Membership.Contains(2023, 9) {
 		t.Fatalf("membership flags wrong: %v", history.Membership)
 	}
 	// The prior input carries prior-season rows only; the target season's
@@ -288,5 +288,93 @@ func TestLoadScopedDonorFloorVersionDifference(t *testing.T) {
 	if _, err := PriorInputScoped(db, 1935, 1936, 100, time.Time{}); err == nil ||
 		!strings.Contains(err.Error(), "floor") {
 		t.Fatalf("zero floor must be refused, got %v", err)
+	}
+}
+
+// TestLoadDivisionScopeFCS proves the typed FCS donor scope: membership and
+// both donor endpoints switch to team_seasons.fbs = 0 in the donor game's
+// own season, FBS rows and FBS-vs-FCS games are excluded, and the FBS
+// default keeps its exact incumbent predicate.
+func TestLoadDivisionScopeFCS(t *testing.T) {
+	db := setupHistoryDB(t)
+	seasons := []database.TeamSeason{
+		// FCS members in both seasons.
+		{TeamID: 1, Year: 2023, FBS: 0, Sport: "ncaaf"},
+		{TeamID: 2, Year: 2023, FBS: 0, Sport: "ncaaf"},
+		{TeamID: 1, Year: 2022, FBS: 0, Sport: "ncaaf"},
+		{TeamID: 2, Year: 2022, FBS: 0, Sport: "ncaaf"},
+		// FBS members: outside the FCS scope, inside the FBS scope.
+		{TeamID: 3, Year: 2023, FBS: 1, Sport: "ncaaf"},
+		{TeamID: 3, Year: 2022, FBS: 1, Sport: "ncaaf"},
+		// A second FBS member, so FBS-vs-FBS games exist.
+		{TeamID: 4, Year: 2023, FBS: 1, Sport: "ncaaf"},
+		{TeamID: 4, Year: 2022, FBS: 1, Sport: "ncaaf"},
+	}
+	if err := db.Create(&seasons).Error; err != nil {
+		t.Fatalf("seed team_seasons: %v", err)
+	}
+
+	cutoff := time.Date(2023, time.October, 3, 4, 0, 0, 0, time.UTC)
+	games := []database.Game{
+		// FCS-vs-FCS donors.
+		donorRow(10, 2023, cutoff.Add(-48*time.Hour), 1, 28, 2, 14),
+		donorRow(11, 2022, cutoff.Add(-300*24*time.Hour), 2, 21, 1, 17),
+		donorRow(13, 2023, cutoff.Add(-24*time.Hour), 1, 42, 2, 7),
+		// Excluded under the FCS scope: an FBS endpoint (cross-division).
+		donorRow(12, 2023, cutoff.Add(-24*time.Hour), 3, 42, 1, 7),
+		// Excluded under the FBS scope: an FCS endpoint.
+		donorRow(14, 2023, cutoff.Add(-24*time.Hour), 3, 42, 4, 7),
+	}
+	if err := db.Create(&games).Error; err != nil {
+		t.Fatalf("seed games: %v", err)
+	}
+
+	fcs, err := priorInputDivision(db, 2022, 2023, 100, ModernKickoffFloor, DivisionFCS)
+	if err != nil {
+		t.Fatalf("FCS prior input: %v", err)
+	}
+	if len(fcs.History.Membership[2023]) != 2 || fcs.History.Membership.Contains(2023, 3) {
+		t.Fatalf("FCS membership = %v, want the two fbs=0 teams", fcs.History.Membership[2023])
+	}
+	// Only the FCS-vs-FCS donors survive the membership join.
+	if len(fcs.History.Games[2022]) != 1 || len(fcs.History.Games[2023]) != 0 {
+		t.Fatalf("FCS prior games = %d/2022, %d/2023, want 1/0",
+			len(fcs.History.Games[2022]), len(fcs.History.Games[2023]))
+	}
+	// The cross-division row (game 12) is excluded under the FCS scope.
+	for _, game := range fcs.History.Games[2022] {
+		if !fcs.History.Membership.Contains(2022, game.HomeID) ||
+			!fcs.History.Membership.Contains(2022, game.AwayID) {
+			t.Fatalf("cross-division game leaked into the FCS prior: %v", game)
+		}
+	}
+
+	fbs, err := priorInputDivision(db, 2022, 2023, 100, ModernKickoffFloor, DivisionFBS)
+	if err != nil {
+		t.Fatalf("FBS prior input: %v", err)
+	}
+	if len(fbs.History.Membership[2023]) != 2 || fbs.History.Membership.Contains(2023, 1) {
+		t.Fatalf("FBS membership = %v, want the two fbs<>0 teams", fbs.History.Membership[2023])
+	}
+	// The FBS scope keeps the incumbent predicate: only the FBS-vs-FBS game.
+	if len(fbs.History.Games[2022]) != 0 || len(fbs.History.Games[2023]) != 0 {
+		t.Fatalf("FBS prior games = %d/2022, %d/2023, want 0/0 (all FBS rows are window-season or cross-division)",
+			len(fbs.History.Games[2022]), len(fbs.History.Games[2023]))
+	}
+
+	// Same-season window reads honor the scope too.
+	windowFCS, err := donorGames(db, 2023, 2023, cutoff, 100, false, ModernKickoffFloor, DivisionFCS)
+	if err != nil {
+		t.Fatalf("FCS window games: %v", err)
+	}
+	if len(windowFCS) != 2 {
+		t.Fatalf("FCS window games = %v, want the two FCS-vs-FCS games", windowFCS)
+	}
+	windowFBS, err := donorGames(db, 2023, 2023, cutoff, 100, false, ModernKickoffFloor, DivisionFBS)
+	if err != nil {
+		t.Fatalf("FBS window games: %v", err)
+	}
+	if len(windowFBS) != 1 || windowFBS[0].HomeID != 3 || windowFBS[0].AwayID != 4 {
+		t.Fatalf("FBS window games = %v, want only the FBS-vs-FBS game", windowFBS)
 	}
 }
