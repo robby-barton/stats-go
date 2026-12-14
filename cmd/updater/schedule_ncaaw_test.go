@@ -14,57 +14,29 @@ import (
 	"github.com/robby-barton/stats-go/internal/updater"
 )
 
-// TestScheduleCommand_NCAAWPollingFlagDefaultOff verifies the opt-in women's
-// polling flag exists on schedule, defaults to false with the Compose
-// environment variable unset, and is independent of the FBS prior flag.
-func TestScheduleCommand_NCAAWPollingFlagDefaultOff(t *testing.T) {
-	t.Setenv("NCAAW_POLLING", "")
+func TestScheduleCommand_NCAAWPollingDefaultOn(t *testing.T) {
+	// A stale rollout setting must not override the new default.
+	t.Setenv("NCAAW_POLLING", "false")
 
 	cmd, err := scheduleCommand(zap.NewNop().Sugar(), testDB(t), "")
 	if err != nil {
 		t.Fatalf("scheduleCommand: %v", err)
 	}
-
-	flag := cmd.Flags().Lookup("ncaaw-polling")
-	if flag == nil {
-		t.Fatal("flag ncaaw-polling is not registered")
+	flags := cmd.Flags()
+	if enabled, err := flags.GetBool("ncaaw-polling"); err != nil || !enabled {
+		t.Fatalf("ncaaw-polling default = %v, err = %v; want true", enabled, err)
 	}
-	if flag.DefValue != "false" {
-		t.Errorf("ncaaw-polling default = %q, want false", flag.DefValue)
+	if err := flags.Parse([]string{"--ncaaw-polling=false"}); err != nil {
+		t.Fatalf("parse opt-out: %v", err)
 	}
-}
-
-// TestNCAAWPollingDefault covers the NCAAW_POLLING env-to-flag-default
-// mapping: only unambiguous truthy spellings opt an environment in.
-func TestNCAAWPollingDefault(t *testing.T) {
-	for _, tc := range []struct {
-		env  string
-		want bool
-	}{
-		{env: "", want: false},
-		{env: "false", want: false},
-		{env: "0", want: false},
-		{env: "no", want: false},
-		{env: "garbage", want: false},
-		{env: "true", want: true},
-		{env: "TRUE", want: true},
-		{env: " True ", want: true},
-		{env: "1", want: true},
-		{env: "yes", want: true},
-		{env: "on", want: true},
-	} {
-		if got := ncaawPollingDefault(tc.env); got != tc.want {
-			t.Errorf("ncaawPollingDefault(%q) = %v, want %v", tc.env, got, tc.want)
-		}
+	if enabled, err := flags.GetBool("ncaaw-polling"); err != nil || enabled {
+		t.Errorf("ncaaw-polling after opt-out = %v, err = %v; want false", enabled, err)
 	}
 }
 
-// TestScheduledSports_BaselineGuardAndOptIn pins the wiring contract: with
-// women's polling off the returned list is byte-identical to the historical
-// two-entry baseline (no ncaaw updater, job, or worker is ever built), and
-// with it on exactly one ncaaw entry is appended with Eastern-pinned crons
-// covering the Nov–Apr season.
-func TestScheduledSports_BaselineGuardAndOptIn(t *testing.T) {
+// TestScheduledSports verifies that women's basketball adds Eastern-pinned
+// crons without changing the football or men's basketball schedules.
+func TestScheduledSports(t *testing.T) {
 	baseline := scheduledSports(false)
 	if len(baseline) != 2 {
 		t.Fatalf("disabled schedule has %d sports, want exactly ncaaf and ncaam", len(baseline))
@@ -95,6 +67,11 @@ func TestScheduledSports_BaselineGuardAndOptIn(t *testing.T) {
 	enabled := scheduledSports(true)
 	if len(enabled) != 3 {
 		t.Fatalf("enabled schedule has %d sports, want 3", len(enabled))
+	}
+	for i, sp := range baseline {
+		if enabled[i] != sp {
+			t.Errorf("enabled entry %d = %+v, want unchanged entry %+v", i, enabled[i], sp)
+		}
 	}
 	w := enabled[2]
 	if w.sport != espn.CollegeWomensBasketball {

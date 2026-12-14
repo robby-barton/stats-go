@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -437,10 +436,8 @@ type scheduledSport struct {
 	sport    espn.Sport
 }
 
-// scheduledSports returns the registered sport schedules. With women's polling
-// disabled (the default) the list is exactly the two baseline entries, so no
-// women's updater, cron job, or ranking worker is constructed and the existing
-// football and men's basketball behavior is bit-for-bit unchanged.
+// scheduledSports returns the sport schedules. Unless explicitly disabled,
+// women's basketball runs alongside football and men's basketball.
 //
 // The women's cron expressions pin America/New_York with a CRON_TZ prefix so
 // the Eastern Nov-Apr season window holds regardless of the process timezone,
@@ -568,28 +565,9 @@ func scheduleCommand(
 	// read or written, and the published ranking does not use the blend.
 	cmd.Flags().BoolVar(&fbsPriorEnabled, "fbs-early-season-prior", false,
 		"automatically freeze and blend a stored FBS preseason prior into scheduled football rankings (default off)")
-	// The opt-in women's polling flag. Default off: with the flag unset (and
-	// NCAAW_POLLING unset) no women's job is registered and every existing
-	// path stays at the exact baseline. The Compose NCAAW_POLLING variable
-	// supplies the default so an environment can opt in without touching the
-	// command line; the explicit flag still overrides it.
-	cmd.Flags().BoolVar(&ncaawPolling, "ncaaw-polling", ncaawPollingDefault(os.Getenv("NCAAW_POLLING")),
-		"register scheduled women's basketball jobs (games, team info, season init with retry, rankings) "+
-			"(default from NCAAW_POLLING, default off)")
+	cmd.Flags().BoolVar(&ncaawPolling, "ncaaw-polling", true,
+		"register scheduled women's basketball jobs (games, team info, season init with retry, rankings)")
 	return cmd, nil
-}
-
-// ncaawPollingDefault resolves the --ncaaw-polling flag default from the
-// Compose NCAAW_POLLING environment variable so an environment can opt in via
-// its .env override; only unambiguous truthy spellings enable polling, and
-// anything else (including unset) stays off.
-func ncaawPollingDefault(env string) bool {
-	switch strings.ToLower(strings.TrimSpace(env)) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
 }
 
 func sportCommand(
