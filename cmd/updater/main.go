@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -437,10 +436,7 @@ type scheduledSport struct {
 	sport    espn.Sport
 }
 
-// scheduledSports returns the registered sport schedules. With women's polling
-// disabled (the default) the list is exactly the two baseline entries, so no
-// women's updater, cron job, or ranking worker is constructed and the existing
-// football and men's basketball behavior is bit-for-bit unchanged.
+// scheduledSports returns the cron schedules for all three sports.
 //
 // The women's cron expressions pin America/New_York with a CRON_TZ prefix so
 // the Eastern Nov-Apr season window holds regardless of the process timezone,
@@ -449,8 +445,8 @@ type scheduledSport struct {
 // refresh runs an hour after the men's Sunday refresh. Women's season
 // initialization retries daily November 1–14 if ESPN is not ready. Rankings
 // use the same worker pattern and shared deploy coalescer as the other sports.
-func scheduledSports(ncaawPolling bool) []scheduledSport {
-	sports := []scheduledSport{
+func scheduledSports() []scheduledSport {
+	return []scheduledSport{
 		{
 			schedule: sportSchedule{
 				Name:          footballScheduleName,
@@ -469,9 +465,7 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 			},
 			sport: espn.CollegeBasketball,
 		},
-	}
-	if ncaawPolling {
-		sports = append(sports, scheduledSport{
+		{
 			schedule: sportSchedule{
 				Name:          ncaawScheduleName,
 				GamesCron:     "CRON_TZ=America/New_York 2-59/5 * * 1-4,11-12 *",
@@ -479,9 +473,8 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 				NewSeasonCron: "CRON_TZ=America/New_York 0 7 1-14 11 *",
 			},
 			sport: espn.CollegeWomensBasketball,
-		})
+		},
 	}
-	return sports
 }
 
 func scheduleCommand(
@@ -495,7 +488,6 @@ func scheduleCommand(
 		return nil, errors.New("schedule: nil DB or logger")
 	}
 	var fbsPriorEnabled bool
-	var ncaawPolling bool
 	cmd := &cobra.Command{
 		Use:   "schedule",
 		Short: "Run the scheduled updater for all sports",
@@ -513,8 +505,6 @@ func scheduleCommand(
 			al := newAlerter(log)
 			d := newDeployer(log, deployScript, al)
 
-			sports := scheduledSports(ncaawPolling)
-
 			var wg sync.WaitGroup
 			// The early-season prior is football-only: enable it for the ncaaf
 			// worker and freeze task, and leave basketball and backfill entirely
@@ -523,7 +513,7 @@ func scheduleCommand(
 			// With the schedule flag off no prior job is registered and the
 			// scheduled worker never touches the stored table.
 			var footballUpdater *updater.Updater
-			for _, sp := range sports {
+			for _, sp := range scheduledSports() {
 				u, err := newUpdater(log, db, sp.sport)
 				if err != nil {
 					return err
@@ -544,9 +534,7 @@ func scheduleCommand(
 			signal.Notify(end, syscall.SIGINT, syscall.SIGTERM)
 			defer signal.Stop(end)
 			s.Start()
-			if ncaawPolling {
-				log.Info("ncaaw polling enabled: women's basketball scheduled jobs registered")
-			}
+			log.Info("ncaaw: women's basketball scheduled jobs registered")
 			<-end
 			// Cancel the process context before shutting down the scheduler so
 			// in-flight ESPN requests, retries, and rate-limit sleeps are
@@ -568,28 +556,7 @@ func scheduleCommand(
 	// read or written, and the published ranking does not use the blend.
 	cmd.Flags().BoolVar(&fbsPriorEnabled, "fbs-early-season-prior", false,
 		"automatically freeze and blend a stored FBS preseason prior into scheduled football rankings (default off)")
-	// The opt-in women's polling flag. Default off: with the flag unset (and
-	// NCAAW_POLLING unset) no women's job is registered and every existing
-	// path stays at the exact baseline. The Compose NCAAW_POLLING variable
-	// supplies the default so an environment can opt in without touching the
-	// command line; the explicit flag still overrides it.
-	cmd.Flags().BoolVar(&ncaawPolling, "ncaaw-polling", ncaawPollingDefault(os.Getenv("NCAAW_POLLING")),
-		"register scheduled women's basketball jobs (games, team info, season init with retry, rankings) "+
-			"(default from NCAAW_POLLING, default off)")
 	return cmd, nil
-}
-
-// ncaawPollingDefault resolves the --ncaaw-polling flag default from the
-// Compose NCAAW_POLLING environment variable so an environment can opt in via
-// its .env override; only unambiguous truthy spellings enable polling, and
-// anything else (including unset) stays off.
-func ncaawPollingDefault(env string) bool {
-	switch strings.ToLower(strings.TrimSpace(env)) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
 }
 
 func sportCommand(

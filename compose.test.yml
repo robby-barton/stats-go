@@ -70,9 +70,6 @@ services:
       PG_DBNAME: smoke
       PG_SSLMODE: disable
       TZ: America/New_York
-      # Opt-in women's basketball polling: the smoke test asserts the
-      # scheduler registers the women's jobs.
-      NCAAW_POLLING: "true"
       # Never run the site deploy script from a smoke run.
       DEPLOY_SCRIPT: ""
       ALERT_EMAIL_TO: ""

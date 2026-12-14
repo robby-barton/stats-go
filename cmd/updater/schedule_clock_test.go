@@ -142,7 +142,7 @@ func TestScheduleNextRuns_WomensTwoMinuteOffset(t *testing.T) {
 	// and just before any grid minute so every next run is unambiguous.
 	now := time.Date(2027, 1, 11, 9, 3, 27, 0, chi)
 
-	sports := scheduledSports(true)
+	sports := scheduledSports()
 
 	// Women's: Eastern 10:07 EST = Central 09:07 — off the men's grid.
 	ncaaw := assertRunSet(t,
@@ -188,7 +188,7 @@ func TestScheduleNextRuns_WomensSeasonWindowIsEasternCutoff(t *testing.T) {
 	// both zones; the women's poll is out of season until midnight ET).
 	now := time.Date(2026, 10, 31, 22, 30, 0, 0, chi)
 
-	sports := scheduledSports(true)
+	sports := scheduledSports()
 
 	// Women's: Nov 1 00:02 Eastern (EDT, UTC-4) = Oct 31 23:02 Central —
 	// the Eastern month boundary opens the season an hour before midnight
@@ -227,7 +227,7 @@ func TestScheduleNextRuns_WomensDSTFallBack(t *testing.T) {
 	// Saturday evening before the fall-back transition.
 	now := time.Date(2026, 10, 31, 19, 30, 0, 0, chi)
 
-	sports := scheduledSports(true)
+	sports := scheduledSports()
 	jobs := registerScheduleAt(t, sports[2].schedule, sports[2].sport, chi, now)
 	runsByJob := nextRunMatrix(t, jobs)
 
@@ -263,7 +263,7 @@ func TestScheduleNextRuns_WomensDSTSpringForward(t *testing.T) {
 	now := time.Date(2027, 3, 14, 1, 1, 0, 0, mustZone(t, "America/New_York")).
 		In(phx)
 
-	sports := scheduledSports(true)
+	sports := scheduledSports()
 	jobs := registerScheduleAt(t, sports[2].schedule, sports[2].sport, phx, now)
 
 	for _, j := range jobs {

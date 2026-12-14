@@ -52,8 +52,8 @@ What it verifies:
   `/migrate-schema` container exits zero, representative schema tables
   (`team_names`, `games`, `team_week_results`, `fbs_season_priors`,
   `fbs_margin_week_ratings`, `fbs_margin_rating_snapshots`) are
-  queryable, `updater schedule` starts with `NCAAW_POLLING=true` and logs the
-  women's basketball job registration, and a real `SIGTERM` shuts the updater
+  queryable, `updater schedule` logs the women's basketball job registration
+  without any polling configuration, and a real `SIGTERM` shuts the updater
   down gracefully with exit code zero.
 - **Failure path** — a second isolated project points *only* the migrator at
   a deliberately missing database; `/migrate-schema` exits non-zero and the

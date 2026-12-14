@@ -63,12 +63,10 @@ through a `Sport` type in the ESPN package (`espn.CollegeFootball`,
 The `Updater` and `Ranker` structs each carry a typed sport identifier
 (`sport.Sport`, converted to the ESPN slug via `espn.Sport`). The CLI exposes
 sport subcommands (`ncaaf`, `ncaam`, `ncaaw`). The `schedule` command runs
-football and men's basketball in a single process with sport-appropriate cron
-schedules; women's basketball joins it only behind the opt-in
-`schedule --ncaaw-polling` flag (default off, `NCAAW_POLLING` env): Eastern-
-pinned games/team-info/season-init crons over the Nov–Apr season, a bounded
-daily season-init retry across the November 1–14 opener window, and ranking
-updates through the same shared ranking worker and deploy coalescer. The
+all three sports in a single process with sport-appropriate cron schedules.
+Women's basketball jobs use Eastern-pinned crons for Nov–Apr games and team
+info and retry season initialization daily November 1–14. Ranking updates use
+the same worker pattern and shared deploy coalescer as the other sports. The
 football worker also stores live FBS margin-rating snapshots after each
 successful ranking publication.
 Its `backfill` command audits daily ESPN finals and D-I metadata for every

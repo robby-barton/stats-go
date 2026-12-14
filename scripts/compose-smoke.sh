@@ -73,7 +73,7 @@ updater=$(compose 30 ps -q updater)
 ready=0
 for ((i=0; i<45; i++)); do
   logs=$(timeout 5 docker logs "$updater" 2>&1)
-  if [[ "$logs" == *"ncaaw polling enabled: women's basketball scheduled jobs registered"* ]]; then
+  if [[ "$logs" == *"ncaaw: women's basketball scheduled jobs registered"* ]]; then
     ready=1
     break
   fi

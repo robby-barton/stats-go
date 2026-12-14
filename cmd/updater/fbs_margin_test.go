@@ -64,7 +64,7 @@ func TestDefaultRankingRunner_MarginRoutesFootballOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ss := scheduledSports(false)[0].schedule
+		ss := scheduledSports()[0].schedule
 		if deploy, err := ss.defaultRankingRunner(u, false)(); err != nil || !deploy {
 			t.Fatalf("successful football ranking must trigger deploy; got deploy=%v, err=%v", deploy, err)
 		}
