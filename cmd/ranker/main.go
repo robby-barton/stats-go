@@ -63,7 +63,7 @@ func rootCommand(db *gorm.DB) *cobra.Command {
 func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 	var year, week int64
 	var top int
-	var fcs, rating, marginRating bool
+	var fcs, rating, marginRating, apWeights bool
 
 	var use, short string
 	switch sport {
@@ -84,6 +84,22 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 				return err
 			}
 
+			// Reject invalid combinations before loading ranking data.
+			if apWeights {
+				if !marginRating {
+					return fmt.Errorf("--ap-weights requires --margin-rating: it only reweights the "+
+						"margin-strength preview's composite (e.g. %s --margin-rating --ap-weights)", use)
+				}
+				if fcs {
+					return fmt.Errorf("--ap-weights is FBS only and does not combine with --fcs: " +
+						"the AP poll ranks the FBS field")
+				}
+				if rating {
+					return fmt.Errorf("--ap-weights has no composite to weight alongside --rating: the " +
+						"standalone margin-points table ignores composite weights")
+				}
+			}
+
 			opts := load.Options{DB: db, Sport: sp, Year: year, Week: week, Fcs: fcs}
 			var in ranking.Input
 			if marginRating {
@@ -93,6 +109,12 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 			}
 			if err != nil {
 				return err
+			}
+			var weightsLabel string
+			if apWeights {
+				// Use the resolved ranking window, not the requested week.
+				weights, label := apCompositeWeights(in)
+				in.Weights, weightsLabel = &weights, label
 			}
 			r, err := ranking.NewRanker(in)
 			if err != nil {
@@ -111,6 +133,11 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 				top = len(div)
 			}
 
+			if in.Weights != nil {
+				fmt.Fprintf(os.Stderr,
+					"AP-aligned composite weights (%s): record %.1f%%, margin %.1f%%, SOS %.1f%%\n",
+					weightsLabel, in.Weights.Record*100, in.Weights.Strength*100, in.Weights.SOS*100)
+			}
 			if rating {
 				r.PrintSRS(div, top)
 			} else {
@@ -134,6 +161,12 @@ func sportRankCmd(db *gorm.DB, sport string, hasFCS bool) *cobra.Command {
 		cmd.Flags().BoolVar(&marginRating, "margin-rating", false,
 			"substitute division margin-strength points for the composite's 40% strength slot "+
 				"(FBS by default, FCS with --fcs; pure preview)")
+		// The AP-aligned weight ramp only reweights the margin-strength
+		// preview's composite, so it is registered beside --margin-rating,
+		// football-only like the FCS switch.
+		cmd.Flags().BoolVar(&apWeights, "ap-weights", false,
+			"reweight the --margin-rating composite to the AP-aligned weekly ramp "+
+				"(30/60/10 early through 55/20/25 final; FBS only; pure preview)")
 	}
 
 	return cmd

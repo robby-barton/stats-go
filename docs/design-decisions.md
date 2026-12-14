@@ -77,6 +77,34 @@ FinalRaw = (Record * 0.45) + (MarginStrength_normalized * 0.40) + (SOS_normalize
   failed. This is a preview-only model (`fcs-margin-week-rating/1`), not a
   persisted series: the printed output says `FCS` and labels it a
   non-persisted preview, never the persisted FBS v2 model.
+- **AP-aligned weekly weight ramp (`--ap-weights`).** A second opt-in
+  flag, stackable only with `--margin-rating`, reweights the preview's
+  composite by the resolved ranking week instead of holding 45/40/15
+  fixed: 30% record / 60% margin / 10% SOS through week 4, a linear ramp
+  (+2.5 record, −4 margin, +1.5 SOS points per week) across weeks 5–13,
+  and 55/20/25 from week 14 and for finals. The schedule resolves from the
+  ranking window the loader actually resolved — an explicit week uses that
+  week, a latest window uses its resolved week, and a postseason window is
+  a final regardless of how small its stored postseason week is — and the
+  effective weights are printed with the preview so the numbers are never
+  implicit. The weights are an **AP-alignment tuning, not a strength
+  claim**: they were fitted to agree with AP poll voters — development
+  over 56 AP polls from the 2023–26 seasons, validated against 76 held-out
+  polls from six distinct seasons (2016–19, 2021–22) — where the ramp's
+  mean absolute AP-rank gap is 4.14 versus 4.76 for the incumbent SRS
+  composite, 4.60 for the fixed margin-weight composite, and 4.28 for an
+  abrupt week-9 weight switch. Linear interpolation was chosen for
+  simplicity; a curved ramp had essentially the same fit. The linear
+  ramp matched 1660 of 1900 AP top-25 slots versus 1627 for SRS. Those are
+  ordering-agreement statistics against a human poll, not evidence of
+  predictive skill. FBS only: the AP poll ranks the FBS field, so the flag
+  is refused with `--fcs`; it is also refused with `--rating` (the
+  standalone margin-points table has no composite to weight) and without
+  `--margin-rating`; these combinations are refused before loading
+  ranking data. The override is an explicit, validated weight triple on
+  the generic ranking input (`ranking.Input.Weights` — non-negative and
+  summing to 1 within floating-point tolerance). The default arithmetic
+  and snapshot publication are unaffected.
 
 ### Sport-Specific Constants
 
