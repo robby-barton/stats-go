@@ -58,11 +58,48 @@ type Input struct {
 	// StrengthSource labels the model that produced Strength (a versioned
 	// model name) for the printed tables. Ignored when Strength is nil.
 	StrengthSource string
+
+	// Weights optionally overrides the composite's three slot weights
+	// (record, strength, SOS) for this run. It is an explicit, validated
+	// override: nil (the default) keeps the sport's tuned production weights
+	// and the incumbent arithmetic bit-for-bit, and a non-nil set must be
+	// non-negative and sum to 1 within floating-point tolerance. The strength slot operand is
+	// the margin-strength normalization when Strength is set, otherwise SRS.
+	Weights *CompositeWeights
 }
 
 // BackfillFunc returns up to limit games from seasons before beforeSeason
 // involving team against any of opponents, most recent first.
 type BackfillFunc func(teamID int64, opponents []int64, beforeSeason int64, limit int) ([]Game, error)
+
+// CompositeWeights is an explicit per-run override of the composite's three
+// slot weights. Fields are shares of the composite (they must be non-negative
+// and sum to 1); the strength slot's operand is the substituted margin
+// strength when Input.Strength is set, otherwise the incumbent SRS.
+type CompositeWeights struct {
+	Record   float64
+	Strength float64
+	SOS      float64
+}
+
+// weightSumTolerance bounds the floating-point slack accepted when checking
+// that composite weights sum to 1.
+const weightSumTolerance = 1e-9
+
+// Validate rejects negative shares and any set that does not sum to 1 —
+// including the all-zero set, which is never a valid override.
+func (w CompositeWeights) Validate() error {
+	if w.Record < 0 || w.Strength < 0 || w.SOS < 0 {
+		return fmt.Errorf("ranking: composite weights must be non-negative, got record %g, strength %g, SOS %g",
+			w.Record, w.Strength, w.SOS)
+	}
+	sum := w.Record + w.Strength + w.SOS
+	if !(math.Abs(sum-1) <= weightSumTolerance) {
+		return fmt.Errorf("ranking: composite weights must sum to 1, got %g (record %g, strength %g, SOS %g)",
+			sum, w.Record, w.Strength, w.SOS)
+	}
+	return nil
+}
 
 // TeamInfo is a team entry loaded at the edge.
 type TeamInfo struct {
@@ -97,6 +134,13 @@ type Ranker struct {
 func NewRanker(in Input) (*Ranker, error) {
 	if err := in.Sport.Validate(); err != nil {
 		return nil, fmt.Errorf("ranking: %w", err)
+	}
+	if in.Weights != nil {
+		weights := *in.Weights
+		if err := weights.Validate(); err != nil {
+			return nil, err
+		}
+		in.Weights = &weights
 	}
 	return &Ranker{in: in}, nil
 }
@@ -213,16 +257,24 @@ func (r *Ranker) CalculateRanking() (TeamList, error) {
 
 func (r *Ranker) finalRanking(teamList TeamList) {
 	cfg := sportConfig(r.in.Sport)
+	// Default path: the sport's tuned production weights with the incumbent
+	// arithmetic, bit-for-bit unchanged. An explicit Weights override
+	// replaces all three weights for the run; it changes nothing else.
+	recordWeight, strengthWeight, sosWeight := cfg.RecordWeight, cfg.SRSWeight, cfg.SOSWeight
+	if r.in.Weights != nil {
+		recordWeight, strengthWeight, sosWeight =
+			r.in.Weights.Record, r.in.Weights.Strength, r.in.Weights.SOS
+	}
 	for _, team := range teamList {
 		// The opt-in strength substitution replaces only this slot's
-		// operand; record and SOS keep their production weights and values.
+		// operand; the weights are selected independently above.
 		strengthNorm := team.SRSNorm
 		if r.in.Strength != nil {
 			strengthNorm = team.StrengthNorm
 		}
-		team.FinalRaw = (team.Record.Record * cfg.RecordWeight) +
-			(strengthNorm * cfg.SRSWeight) +
-			(team.SOSNorm * cfg.SOSWeight)
+		team.FinalRaw = (team.Record.Record * recordWeight) +
+			(strengthNorm * strengthWeight) +
+			(team.SOSNorm * sosWeight)
 	}
 
 	var ids []int64

@@ -202,6 +202,21 @@ final windows use the inclusive live convention. See
 [the live snapshot document](fbs-margin-rating-live.md) and the README's
 ranker section for the exact window gates.
 
+Also wired, strictly opt-in and default off: `ranker ncaaf --margin-rating
+--ap-weights` reweights that preview's composite across the season instead
+of holding the production 45/40/15 fixed — 30% record / 60% margin / 10%
+SOS through week 4, a linear ramp (+2.5 record, −4 margin, +1.5 SOS points
+per week) across weeks 5–13, and 55/20/25 from week 14 and for finals. The
+schedule resolves from the ranking window the loader actually resolved
+(explicit week, resolved latest week, or final), the effective weights are
+printed with the preview, and the weights are an AP-alignment tuning
+fitted to AP poll agreement — not a strength claim. FBS only: the flag is
+refused with `--fcs`, with `--rating`, and without `--margin-rating`, and
+nothing about the rating model, the persistence paths, or the flags-off
+behavior changes. See the README's ranker section and
+[the design decisions](design-decisions.md) for the fit numbers and
+rationale.
+
 ## Historical event time vs known-data limit
 
 Everything here is an event-time reconstruction: a game is usable when its

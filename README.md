@@ -54,6 +54,7 @@ make ranker OPTS="ncaaf -y 2024 -w 12"  # specific year and week
 make ranker OPTS="ncaaf -f"             # rank FCS instead of FBS
 make ranker OPTS="ncaaf --margin-rating" # preview: substitute FBS margin strength for the 40% SRS slot
 make ranker OPTS="ncaaf -f --margin-rating" # preview: the same formula for the FCS field
+make ranker OPTS="ncaaf -y 2026 -w 8 --margin-rating --ap-weights" # preview: AP-aligned weekly composite weights
 make ranker OPTS="ncaam"                # current basketball season, D1
 make ranker OPTS="ncaam -t 25"          # top 25 basketball
 make ranker OPTS="ncaaw"                # current women's basketball season, D1
@@ -67,6 +68,7 @@ make ranker OPTS="ncaaw"                # current women's basketball season, D1
 | | `-t` | int | all | Print only the top N teams |
 | | `-r` | bool | false | Print SRS ratings instead of full ranking |
 | | `--margin-rating` | bool | false | Substitute margin-strength points for the composite's 40% strength slot — the deployed FBS rating by default, the FCS preview with `--fcs` (pure preview; see below) |
+| | `--ap-weights` | bool | false | Reweight the `--margin-rating` composite to the AP-aligned weekly ramp — 30/60/10 record/margin/SOS through week 4, a linear ramp to 55/20/25 by week 14, held through finals (FBS only; pure preview; see below) |
 | `ncaam` | `-y` | int | most recent | Year to rank |
 | | `-w` | int | most recent | Week of the season |
 | | `-t` | int | all | Print only the top N teams |
@@ -108,6 +110,19 @@ sparse FCS seasons are previewed, never failed. This is a pure preview
 model (`fcs-margin-week-rating/1`): it is not a persisted series and is
 never claimed to be the persisted FBS v2 model — the printed table says
 `FCS` and labels it a non-persisted preview.
+
+With `ncaaf --margin-rating --ap-weights` the preview's composite is
+reweighted by the resolved ranking week instead of holding the production
+45/40/15 fixed: 30% record / 60% margin / 10% SOS through week 4, a linear
+ramp (+2.5 record, −4 margin, +1.5 SOS percentage points per week) through
+week 14, and 55% record / 20% margin / 25% SOS from week 14 onward and for
+finals. Week 8 uses 40/44/16. Latest previews use the resolved ranking week;
+finals always use the late weights. The ranker prints the effective weights
+to stderr. This is FBS-only and requires `--margin-rating`; it does not
+combine with `--fcs` or standalone `--rating`. The weights were chosen for
+AP poll agreement, not to improve the underlying strength rating — see
+[the margin-rating document](docs/ncaaf-margin-rating.md) for the fit
+numbers and limits.
 
 The `ncaaw` command ranks the same single D-I division with the same
 basketball parameters as `ncaam` (25-game SRS quota, one season of lookback,

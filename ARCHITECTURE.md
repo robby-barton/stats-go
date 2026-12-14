@@ -251,7 +251,13 @@ same formula separately for the FCS field over an FCS-only donor pool
 non-persisted model label. Both paths use the strict explicit-week /
 inclusive latest-window cutoff conventions,
 and refuse unresolved, wrong-season, preseason, or future-kickoff windows
-fail-closed.
+fail-closed. A second opt-in flag, `ncaaf --margin-rating --ap-weights`,
+reweights that preview's composite to the AP-aligned weekly ramp (30/60/10
+record/margin/SOS through week 4, a linear ramp to 55/20/25 by week 14 and
+for finals) resolved from the actual loaded window — an AP-alignment
+tuning, not a strength claim, FBS only, printed with the preview, and
+refused with `--fcs`, `--rating`, or a missing `--margin-rating` before
+loading ranking data.
 
 The historical windows are filled by the separate one-shot
 `updater ncaaf margin-rating-backfill` command (dry run by default,
