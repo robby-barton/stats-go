@@ -56,7 +56,7 @@ rationale.
 Key patterns:
 - **Multi-sport support** — Football (`ncaaf`), men's basketball (`ncaam`), and women's basketball (`ncaaw`) via the `espn.Sport` type
 - **Three independent CLI entry points** in `cmd/` — each wires its own deps
-- **Sport subcommands** — CLIs use `ncaaf`/`ncaam`/`ncaaw` subcommands; `schedule` runs all three by default
+- **Sport subcommands** — CLIs use `ncaaf`/`ncaam`/`ncaaw` subcommands; `schedule` runs all three
 - **Updater struct** receives DB, Logger, and ESPN client via dependency
   injection; construct it with `updater.NewUpdater`, which validates inputs
   (nil DB/logger/client and unknown sports return errors, mirroring

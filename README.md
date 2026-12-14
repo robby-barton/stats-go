@@ -142,12 +142,11 @@ not publish rankings or fetch game or poll data. See the
 
 Run one-off operations or start the scheduled service. One-shot commands are
 nested under sport subcommands (`ncaaf`, `ncaam`, `ncaaw`). The `schedule`
-command runs football and both basketball sports by default. Use ESPN's
+command runs football and both basketball sports. Use ESPN's
 season-ending year for basketball (`2027` means 2026–27):
 
 ```sh
 make updater OPTS="schedule"                      # schedule all three sports
-make updater OPTS="schedule --ncaaw-polling=false" # skip women's basketball jobs
 make updater OPTS="ncaaf games"                   # update current week's football games
 make updater OPTS="ncaaf games --all"             # update all football games for current year
 make updater OPTS="ncaaf games --single 12345"    # force-update a single game by ID
@@ -168,7 +167,7 @@ make updater OPTS="ncaaw ranking"                 # compute the latest women's r
 
 | Subcommand | Command | Flags | Description |
 |------------|---------|-------|-------------|
-| `schedule` | | `--fbs-early-season-prior`, `--ncaaw-polling=false` | Run the scheduled service for all three sports. Successful football ranking refreshes also store [FBS margin ratings](docs/fbs-margin-rating-live.md). `--fbs-early-season-prior` optionally blends a [preseason prior](docs/fbs-early-season-prior.md) into published football rankings. `--ncaaw-polling=false` skips the women's basketball jobs. |
+| `schedule` | | `--fbs-early-season-prior` | Run the scheduled service for all three sports. Successful football ranking refreshes also store [FBS margin ratings](docs/fbs-margin-rating-live.md). `--fbs-early-season-prior` optionally blends a [preseason prior](docs/fbs-early-season-prior.md) into published football rankings. |
 | `ncaaf` / `ncaam` / `ncaaw` | `games` | `--all`, `--single <id>`, `--year <y>` | Update games (current week by default) |
 | | `ranking` | `--all`, `--fbs-early-season-prior` | Update rankings (current season by default; the prior flag requires `--all` and is football-only) |
 | | `teams` | | Update team info from ESPN |
@@ -315,12 +314,12 @@ make local-deploy     # build and run via docker compose
 
 In production, the container runs `updater schedule`, which polls for completed
 games during each sport's season (football: Aug–Jan, basketball: Nov–Apr).
-Women's basketball polling is on by default. The old `NCAAW_POLLING` setting
-is ignored and can be removed from Compose's `.env`. To skip the women's jobs,
-start the updater with `schedule --ncaaw-polling=false`; imported data and
-rankings stay in place. Scheduled polling only covers today and yesterday
-Eastern; use the verified backfill to catch up on missed games. New women's
-snapshots go through the shared site build trigger.
+The scheduler always includes women's basketball. When upgrading, drop
+`--ncaaw-polling` from any custom updater command; the flag is no longer
+accepted. `NCAAW_POLLING` is ignored and can be removed from `.env`. Scheduled
+polling only covers today and yesterday Eastern; use the verified backfill to
+catch up on missed games. New women's snapshots go through the shared site
+build trigger.
 
 ## CI/CD
 

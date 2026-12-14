@@ -436,8 +436,7 @@ type scheduledSport struct {
 	sport    espn.Sport
 }
 
-// scheduledSports returns the sport schedules. Unless explicitly disabled,
-// women's basketball runs alongside football and men's basketball.
+// scheduledSports returns the cron schedules for all three sports.
 //
 // The women's cron expressions pin America/New_York with a CRON_TZ prefix so
 // the Eastern Nov-Apr season window holds regardless of the process timezone,
@@ -446,8 +445,8 @@ type scheduledSport struct {
 // refresh runs an hour after the men's Sunday refresh. Women's season
 // initialization retries daily November 1–14 if ESPN is not ready. Rankings
 // use the same worker pattern and shared deploy coalescer as the other sports.
-func scheduledSports(ncaawPolling bool) []scheduledSport {
-	sports := []scheduledSport{
+func scheduledSports() []scheduledSport {
+	return []scheduledSport{
 		{
 			schedule: sportSchedule{
 				Name:          footballScheduleName,
@@ -466,9 +465,7 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 			},
 			sport: espn.CollegeBasketball,
 		},
-	}
-	if ncaawPolling {
-		sports = append(sports, scheduledSport{
+		{
 			schedule: sportSchedule{
 				Name:          ncaawScheduleName,
 				GamesCron:     "CRON_TZ=America/New_York 2-59/5 * * 1-4,11-12 *",
@@ -476,9 +473,8 @@ func scheduledSports(ncaawPolling bool) []scheduledSport {
 				NewSeasonCron: "CRON_TZ=America/New_York 0 7 1-14 11 *",
 			},
 			sport: espn.CollegeWomensBasketball,
-		})
+		},
 	}
-	return sports
 }
 
 func scheduleCommand(
@@ -492,7 +488,6 @@ func scheduleCommand(
 		return nil, errors.New("schedule: nil DB or logger")
 	}
 	var fbsPriorEnabled bool
-	var ncaawPolling bool
 	cmd := &cobra.Command{
 		Use:   "schedule",
 		Short: "Run the scheduled updater for all sports",
@@ -510,8 +505,6 @@ func scheduleCommand(
 			al := newAlerter(log)
 			d := newDeployer(log, deployScript, al)
 
-			sports := scheduledSports(ncaawPolling)
-
 			var wg sync.WaitGroup
 			// The early-season prior is football-only: enable it for the ncaaf
 			// worker and freeze task, and leave basketball and backfill entirely
@@ -520,7 +513,7 @@ func scheduleCommand(
 			// With the schedule flag off no prior job is registered and the
 			// scheduled worker never touches the stored table.
 			var footballUpdater *updater.Updater
-			for _, sp := range sports {
+			for _, sp := range scheduledSports() {
 				u, err := newUpdater(log, db, sp.sport)
 				if err != nil {
 					return err
@@ -541,9 +534,7 @@ func scheduleCommand(
 			signal.Notify(end, syscall.SIGINT, syscall.SIGTERM)
 			defer signal.Stop(end)
 			s.Start()
-			if ncaawPolling {
-				log.Info("ncaaw polling enabled: women's basketball scheduled jobs registered")
-			}
+			log.Info("ncaaw: women's basketball scheduled jobs registered")
 			<-end
 			// Cancel the process context before shutting down the scheduler so
 			// in-flight ESPN requests, retries, and rate-limit sleeps are
@@ -565,8 +556,6 @@ func scheduleCommand(
 	// read or written, and the published ranking does not use the blend.
 	cmd.Flags().BoolVar(&fbsPriorEnabled, "fbs-early-season-prior", false,
 		"automatically freeze and blend a stored FBS preseason prior into scheduled football rankings (default off)")
-	cmd.Flags().BoolVar(&ncaawPolling, "ncaaw-polling", true,
-		"register scheduled women's basketball jobs (games, team info, season init with retry, rankings)")
 	return cmd, nil
 }
 

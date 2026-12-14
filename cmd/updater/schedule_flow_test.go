@@ -216,7 +216,7 @@ func startFlowSchedule(
 ) (*alerter, *deployer, func()) {
 	t.Helper()
 
-	ss := scheduledSports(true)[2].schedule
+	ss := scheduledSports()[2].schedule
 	al := newFlowAlerter(t)
 	// Observe the real Trigger method's channel; don't start the consumer.
 	d := &deployer{script: "not executed", trigger: make(chan struct{}, 1)}
@@ -265,7 +265,7 @@ func TestScheduleFlow_PollPublishesAndTriggersDeploy(t *testing.T) {
 		wg.Wait()
 		d.stop()
 	})
-	scheduledSports(true)[2].schedule.registerJobs(ctx, s, log, u, d, al, &wg, false)
+	scheduledSports()[2].schedule.registerJobs(ctx, s, log, u, d, al, &wg, false)
 	s.Start()
 	var gamesJob gocron.Job
 	for _, job := range s.Jobs() {
@@ -331,7 +331,7 @@ func realThenProbe(ss sportSchedule, u *updater.Updater, probe chan struct{}) ra
 // worker treats them as success, and the deploy script never runs.
 func TestScheduleFlow_NoOpAndUnreadyNCAAWDoNotDeploy(t *testing.T) {
 	log := zap.NewNop().Sugar()
-	ncaaw := scheduledSports(true)[2].schedule
+	ncaaw := scheduledSports()[2].schedule
 	year := scheduledWomenYear(t)
 
 	for name, seedMembership := range map[string]bool{
@@ -370,7 +370,7 @@ func TestScheduleFlow_NoOpAndUnreadyNCAAWDoNotDeploy(t *testing.T) {
 // coalescer stays silent.
 func TestScheduleFlow_RankingErrorAlertsWithoutDeploy(t *testing.T) {
 	log := zap.NewNop().Sugar()
-	ncaaw := scheduledSports(true)[2].schedule
+	ncaaw := scheduledSports()[2].schedule
 
 	var calls atomic.Int64
 	probe := make(chan struct{})
@@ -407,7 +407,7 @@ func TestScheduleFlow_RankingErrorAlertsWithoutDeploy(t *testing.T) {
 func TestScheduleFlow_PollErrorAlertsWithoutRanking(t *testing.T) {
 	log := zap.NewNop().Sugar()
 	u := ncaawFlowUpdater(t, flowDB(t), scheduledWomenYear(t))
-	ncaaw := scheduledSports(true)[2].schedule
+	ncaaw := scheduledSports()[2].schedule
 	al := newFlowAlerter(t)
 	requested := false
 
